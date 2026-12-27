@@ -36,7 +36,7 @@ dotnet publish src/HeyueGalUninstall -c Release -r win-x64 --self-contained true
 
 ## 更新
 
-设置 → 更新源默认 `Cintser/HeyueGal.Toolbox`，程序读取 GitHub Releases 最新版本（无 Release 时读取 Tags），版本号大于当前 `v0.1.0` 才显示更新红点并提示跳转下载页。
+设置 → 更新源默认 `Cintser/HeyueGal.Toolbox`，程序读取 GitHub Releases 最新版本（无 Release 时读取 Tags），版本号大于当前 `v1.0` 才显示更新红点并提示跳转下载页。
 
 ## 许可证
 

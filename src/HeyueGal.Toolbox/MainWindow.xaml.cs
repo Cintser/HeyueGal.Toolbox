@@ -579,7 +579,7 @@ public partial class MainWindow : Window
             {
                 return new
                 {
-                    version = "0.1.0",
+                    version = "1.0",
                     settings = new
                     {
                         theme = _settings.Theme,
@@ -803,7 +803,7 @@ public partial class MainWindow : Window
             case "nav.ratings":
             {
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/0.1.0");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
                 var keysJson = "[]";
                 if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("keys", out var kEl) && kEl.ValueKind == JsonValueKind.Array)
                 {
@@ -816,7 +816,7 @@ public partial class MainWindow : Window
             case "nav.fetch":
             {
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/0.1.0");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
                 return await http.GetStringAsync("https://heyue-org.github.io/web/assets/nav-pages/data.json");
             }
             case "runtime.scan":
@@ -908,7 +908,7 @@ public partial class MainWindow : Window
             var repo = _settings.UpdateRepo;
             if (string.IsNullOrWhiteSpace(repo)) return new { latest = (string)null, error = "未设置更新源" };
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/0.1.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
             http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             var resp = await http.GetAsync($"https://api.github.com/repos/{repo}/releases/latest");
             if (!resp.IsSuccessStatusCode)
@@ -925,9 +925,9 @@ public partial class MainWindow : Window
                         {
                             var tt = td.RootElement[0].TryGetProperty("name", out var tn) ? tn.GetString() ?? "" : "";
                             var tv = tt.TrimStart('v', 'V');
-                            var hasNewTag = Version.TryParse(tv, out var lv2) && Version.TryParse("0.1.0", out var cv2) && lv2 > cv2;
+                            var hasNewTag = Version.TryParse(tv, out var lv2) && Version.TryParse("1.0", out var cv2) && lv2 > cv2;
                             if (!silent && !hasNewTag) PostEvent("toast", "当前已是最新版本");
-                            return new { latest = hasNewTag ? tt : null, notes = "来自仓库 Tag：" + tt, url = $"https://github.com/{repo}/tree/{tt}", current = "0.1.0" };
+                            return new { latest = hasNewTag ? tt : null, notes = "来自仓库 Tag：" + tt, url = $"https://github.com/{repo}/tree/{tt}", current = "1.0" };
                         }
                     }
                 }
@@ -941,7 +941,7 @@ public partial class MainWindow : Window
             var notes = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
             var url = root.TryGetProperty("html_url", out var u) ? u.GetString() ?? "" : "";
             var latest = tag.TrimStart('v', 'V');
-            var current = "0.1.0";
+            var current = "1.0";
             var hasNew = Version.TryParse(latest, out var lv) && Version.TryParse(current, out var cv) && lv > cv;
             if (!silent && !hasNew) PostEvent("toast", "当前已是最新版本");
             return new { latest = hasNew ? tag : null, notes, url, current };
