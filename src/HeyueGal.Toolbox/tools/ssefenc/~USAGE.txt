@@ -1,0 +1,27 @@
+NOTES:
+======
+- Java 11 or later is needed
+- Native libraries (Windows - dll, Linux - so, macOS - dylib + AI model - bin) are optional - the application is functional without them, with a slight performance penalty + Zstandard compression is not available (only decompression).
+
+
+USAGE GUI:
+==========
+
+- use command: java -Xmx4g -jar ssefencgui.jar
+- in Windows: start javaw -Xmx4g -jar ssefencgui.jar
+
+Linux and HDPI displays (manual UI scale):
+java -Xmx4g -Dsun.java2d.uiScale=2.0 -jar ssefencgui.jar
+
+Native libraries path example:
+java -Djava.library.path="libs" -Xmx4g -jar ssefencgui.jar
+
+
+
+USAGE CMD:
+==========
+
+java -Xmx4g -jar ssefenc.jar [options] <infile|infolder> <password> [algorithm]
+
+
+

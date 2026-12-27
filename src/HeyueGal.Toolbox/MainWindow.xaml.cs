@@ -1,0 +1,955 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Encodings.Web;
+using System.Windows;
+using System.Windows.Interop;
+using HeyueGal.Toolbox.Services;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
+
+namespace HeyueGal.Toolbox;
+
+public partial class MainWindow : Window
+{
+    private readonly JsonSerializerOptions _json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    private AppSettings _settings;
+    private EngineLocator _engines;
+    private WikiState _wiki;
+    private ExtractionRunner _runner;
+    private bool _ready;
+    private bool _adjusting;
+    private double _lastW;
+    private double _lastH;
+    private TaskCompletionSource<string> _pendingPassword;
+    private TaskCompletionSource<bool> _pendingAnalyzeAnswer;
+    private CancellationTokenSource _analyzeCts;
+    private string _lastTaskPath = "";
+    private CancellationTokenSource _recoverCts;
+    private readonly Dictionary<string, CancellationTokenSource> _taskCts = new();
+    private bool _useWindowRegion;
+    private readonly List<IntPtr> _dropHwnds = new();
+    private IOleDropTarget _dropTarget;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINTL
+    {
+        public int x;
+        public int y;
+    }
+
+    [ComImport, Guid("00000122-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IOleDropTarget
+    {
+        [PreserveSig] int DragEnter([MarshalAs(UnmanagedType.Interface)] System.Runtime.InteropServices.ComTypes.IDataObject data, uint keyState, POINTL pt, ref uint effect);
+        [PreserveSig] int DragOver(uint keyState, POINTL pt, ref uint effect);
+        [PreserveSig] int DragLeave();
+        [PreserveSig] int Drop([MarshalAs(UnmanagedType.Interface)] System.Runtime.InteropServices.ComTypes.IDataObject data, uint keyState, POINTL pt, ref uint effect);
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("ole32.dll")]
+    private static extern int OleInitialize(IntPtr pvReserved);
+
+    [DllImport("ole32.dll")]
+    private static extern int RegisterDragDrop(IntPtr hwnd, IOleDropTarget target);
+
+    [DllImport("ole32.dll")]
+    private static extern int RevokeDragDrop(IntPtr hwnd);
+
+    [DllImport("ole32.dll")]
+    private static extern void ReleaseStgMedium(ref System.Runtime.InteropServices.ComTypes.STGMEDIUM medium);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc proc, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder sb, int max);
+
+    private static string ClassOf(IntPtr hwnd)
+    {
+        try
+        {
+            var sb = new System.Text.StringBuilder(256);
+            GetClassName(hwnd, sb, sb.Capacity);
+            return sb.ToString();
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private sealed class DropTargetImpl : IOleDropTarget
+    {
+        private readonly MainWindow _owner;
+        private bool _hasFiles;
+
+        public DropTargetImpl(MainWindow owner)
+        {
+            _owner = owner;
+        }
+
+        private static System.Runtime.InteropServices.ComTypes.FORMATETC FileFormat() => new()
+        {
+            cfFormat = 15,
+            dwAspect = System.Runtime.InteropServices.ComTypes.DVASPECT.DVASPECT_CONTENT,
+            lindex = -1,
+            tymed = System.Runtime.InteropServices.ComTypes.TYMED.TYMED_HGLOBAL
+        };
+
+        public int DragEnter(System.Runtime.InteropServices.ComTypes.IDataObject data, uint keyState, POINTL pt, ref uint effect)
+        {
+            _hasFiles = false;
+            try
+            {
+                var fmt = FileFormat();
+                _hasFiles = data != null && data.QueryGetData(ref fmt) == 0;
+            }
+            catch
+            {
+            }
+            effect = _hasFiles ? 1u : 0u;
+            return 0;
+        }
+
+        public int DragOver(uint keyState, POINTL pt, ref uint effect)
+        {
+            effect = _hasFiles ? 1u : 0u;
+            return 0;
+        }
+
+        public int DragLeave()
+        {
+            _hasFiles = false;
+            return 0;
+        }
+
+        public int Drop(System.Runtime.InteropServices.ComTypes.IDataObject data, uint keyState, POINTL pt, ref uint effect)
+        {
+            effect = 0;
+            if (data == null) return 0;
+            try
+            {
+                var fmt = FileFormat();
+                if (data.QueryGetData(ref fmt) == 0)
+                {
+                    data.GetData(ref fmt, out var med);
+                    try
+                    {
+                        var h = med.unionmember;
+                        if (h != IntPtr.Zero)
+                        {
+                            var count = DragQueryFile(h, 0xFFFFFFFF, null, 0);
+                            var paths = new List<string>();
+                            for (uint i = 0; i < count; i++)
+                            {
+                                var len = DragQueryFile(h, i, null, 0);
+                                if (len == 0) continue;
+                                var sb = new System.Text.StringBuilder((int)len + 1);
+                                if (DragQueryFile(h, i, sb, (uint)sb.Capacity) > 0) paths.Add(sb.ToString());
+                            }
+                            if (paths.Count > 0)
+                            {
+                                effect = 1;
+                                _owner.OnNativeDrop(paths);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        ReleaseStgMedium(ref med);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Write("dnd drop error: " + ex.Message);
+            }
+            _hasFiles = false;
+            return 0;
+        }
+    }
+
+    private void OnNativeDrop(List<string> paths)
+    {
+        Logger.Write("dropped(ole): " + string.Join(";", paths));
+        PostEvent("filesDropped", new { paths });
+    }
+
+    private void InstallDropTarget()
+    {
+        try
+        {
+            OleInitialize(IntPtr.Zero);
+            var targets = new List<IntPtr>();
+            EnumChildWindows(Web.Handle, (h, l) =>
+            {
+                var cls = ClassOf(h);
+                if (cls.StartsWith("Chrome_WidgetWin", StringComparison.Ordinal) || cls.StartsWith("Chrome_RenderWidgetHost", StringComparison.Ordinal)) targets.Add(h);
+                return true;
+            }, IntPtr.Zero);
+            if (targets.Count == 0)
+            {
+                var cls = ClassOf(Web.Handle);
+                Logger.Write("dnd fallback to web hwnd cls=" + cls);
+                targets.Add(Web.Handle);
+            }
+            _dropTarget = new DropTargetImpl(this);
+            foreach (var h in targets)
+            {
+                RevokeDragDrop(h);
+                var hr = RegisterDragDrop(h, _dropTarget);
+                Logger.Write($"dnd register cls={ClassOf(h)} hr=0x{hr:X8}");
+                if (hr == 0) _dropHwnds.Add(h);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("dnd install error: " + ex.Message);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int widthEllipse, int heightEllipse);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
+
+    [DllImport("shell32.dll")]
+    private static extern void DragAcceptFiles(IntPtr hWnd, bool accept);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint DragQueryFile(IntPtr hDrop, uint iFile, System.Text.StringBuilder lpszFile, uint cch);
+
+    [DllImport("shell32.dll")]
+    private static extern void DragFinish(IntPtr hDrop);
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        var hwnd = new WindowInteropHelper(this).Handle;
+        try
+        {
+            var pref = 2;
+            if (DwmSetWindowAttribute(hwnd, 33, ref pref, sizeof(int)) == 0)
+            {
+            }
+            else
+            {
+                _useWindowRegion = true;
+                UpdateWindowRegion();
+            }
+        }
+        catch
+        {
+            _useWindowRegion = true;
+            UpdateWindowRegion();
+        }
+        try
+        {
+            DragAcceptFiles(hwnd, true);
+            (PresentationSource.FromVisual(this) as HwndSource)?.AddHook(WndProc);
+        }
+        catch
+        {
+        }
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == 0x0233 && wParam != IntPtr.Zero)
+        {
+            try
+            {
+                var count = DragQueryFile(wParam, 0xFFFFFFFF, null, 0);
+                var paths = new List<string>();
+                for (uint i = 0; i < count; i++)
+                {
+                    var len = DragQueryFile(wParam, i, null, 0);
+                    if (len == 0) continue;
+                    var sb = new System.Text.StringBuilder((int)len + 1);
+                    if (DragQueryFile(wParam, i, sb, (uint)sb.Capacity) > 0) paths.Add(sb.ToString());
+                }
+                DragFinish(wParam);
+                if (paths.Count > 0)
+                {
+                    Logger.Write("dropped(wm): " + string.Join(";", paths));
+                    PostEvent("filesDropped", new { paths });
+                }
+            }
+            catch
+            {
+            }
+            handled = true;
+        }
+        return IntPtr.Zero;
+    }
+
+    private void UpdateWindowRegion()
+    {
+        if (!_useWindowRegion) return;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        if (WindowState == WindowState.Maximized)
+        {
+            SetWindowRgn(hwnd, IntPtr.Zero, true);
+            return;
+        }
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var w = (int)Math.Round(ActualWidth * dpi);
+        var h = (int)Math.Round(ActualHeight * dpi);
+        if (w <= 0 || h <= 0) return;
+        var r = (int)Math.Round(16 * dpi);
+        var hRgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, r, r);
+        SetWindowRgn(hwnd, hRgn, true);
+    }
+
+    private void BeginWindowDrag()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        ReleaseCapture();
+        SendMessage(hwnd, 0xA1, (IntPtr)2, IntPtr.Zero);
+    }
+
+    public MainWindow()
+    {
+        InitializeComponent();
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        _settings = SettingsStore.Load();
+        _engines = new EngineLocator();
+        _runner = new ExtractionRunner(_engines);
+        _wiki = WikiService.Load();
+        _lastW = Width;
+        _lastH = Height;
+
+        try
+        {
+            var env = await CoreWebView2Environment.CreateAsync(null, AppPaths.WebViewDataDir);
+            await Web.EnsureCoreWebView2Async(env);
+            var core = Web.CoreWebView2;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+            core.SetVirtualHostNameToFolderMapping("app.local", AppPaths.WebRoot, CoreWebView2HostResourceAccessKind.Allow);
+            Web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 17, 21, 29);
+            Web.AllowExternalDrop = false;
+            Web.AllowDrop = true;
+            AppAssets.CleanupLegacyLoose();
+            Logger.Write("webview init, wwwroot=" + AppPaths.WebRoot);
+            core.WebMessageReceived += OnWebMessage;
+            core.NewWindowRequested += (s2, e2) =>
+            {
+                try { if (!string.IsNullOrEmpty(e2.Uri)) Process.Start(new ProcessStartInfo(e2.Uri) { UseShellExecute = true }); } catch { }
+                e2.Handled = true;
+            };
+            core.NavigationCompleted += async (s, args) =>
+            {
+                _ready = true;
+                ApplyAspectLock(_settings.AspectLocked, false);
+                InstallDropTarget();
+                if (_settings.AutoCheckUpdate)
+                {
+                    await Task.Delay(1200);
+                    await UpdateCheckAsync(true);
+                }
+                var shot = Environment.GetEnvironmentVariable("HEYUE_SHOT");
+                if (!string.IsNullOrEmpty(shot))
+                {
+                    var waitMs = 2500;
+                    int.TryParse(Environment.GetEnvironmentVariable("HEYUE_SHOT_WAIT"), out waitMs);
+                    if (waitMs <= 0) waitMs = 2500;
+                    await Task.Delay(waitMs);
+                    var shotPage = Environment.GetEnvironmentVariable("HEYUE_SHOT_PAGE");
+                    if (!string.IsNullOrEmpty(shotPage))
+                    {
+                        try
+                        {
+                            await core.ExecuteScriptAsync("go('" + shotPage + "')");
+                            var pageWait = 900;
+                            int.TryParse(Environment.GetEnvironmentVariable("HEYUE_SHOT_PAGEWAIT"), out pageWait);
+                            if (pageWait <= 0) pageWait = 900;
+                            await Task.Delay(pageWait);
+                        }
+                        catch
+                        {
+                        }
+                    }
+                    try
+                    {
+                        using var fs = File.Create(shot);
+                        await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs);
+                    }
+                    catch
+                    {
+                    }
+                    Close();
+                }
+            };
+            core.Navigate("https://app.local/index.html");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("界面初始化失败：" + ex.Message + "\n请确认已安装 Microsoft Edge WebView2 运行时。", "合月亭｜GAL工具箱");
+        }
+    }
+
+    private void OnClosed(object sender, EventArgs e)
+    {
+        try
+        {
+            _analyzeCts?.Cancel();
+            _pendingPassword?.TrySetResult(null);
+            _pendingAnalyzeAnswer?.TrySetResult(false);
+            foreach (var h in _dropHwnds)
+            {
+                try { RevokeDragDrop(h); } catch { }
+            }
+            Web.Dispose();
+        }
+        catch
+        {
+        }
+    }
+
+    private void OnFilesDropped(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        var paths = (string[])e.Data.GetData(DataFormats.FileDrop);
+        if (paths == null || paths.Length == 0) return;
+        Logger.Write("dropped(wpf): " + string.Join(";", paths));
+        PostEvent("filesDropped", new { paths });
+        e.Handled = true;
+    }
+
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = DragDropEffects.Copy;
+        e.Handled = true;
+    }
+
+    private void OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!_ready && !IsLoaded) return;
+        if (_adjusting || !_settings.AspectLocked || WindowState != WindowState.Normal)
+        {
+            _lastW = ActualWidth;
+            _lastH = ActualHeight;
+            return;
+        }
+        var dw = Math.Abs(ActualWidth - _lastW);
+        var dh = Math.Abs(ActualHeight - _lastH);
+        if (dw < 0.5 && dh < 0.5) return;
+        _adjusting = true;
+        try
+        {
+            if (dw >= dh)
+            {
+                var h = ActualWidth * 3.0 / 5.0;
+                if (h >= MinHeight && Math.Abs(h - ActualHeight) > 0.5) Height = h;
+            }
+            else
+            {
+                var w = ActualHeight * 5.0 / 3.0;
+                if (w >= MinWidth && Math.Abs(w - ActualWidth) > 0.5) Width = w;
+            }
+        }
+        finally
+        {
+            _lastW = ActualWidth;
+            _lastH = ActualHeight;
+            _adjusting = false;
+            UpdateWindowRegion();
+        }
+    }
+
+    private void OnStateChanged(object sender, EventArgs e)
+    {
+        if (!_ready || _settings == null) return;
+        if (WindowState == WindowState.Normal)
+        {
+            _lastW = ActualWidth;
+            _lastH = ActualHeight;
+            if (_settings.AspectLocked)
+            {
+                _adjusting = true;
+                Height = Math.Max(MinHeight, ActualWidth * 3.0 / 5.0);
+                _adjusting = false;
+            }
+        }
+        UpdateWindowRegion();
+    }
+
+    private void ApplyAspectLock(bool locked, bool notify)
+    {
+        if (WindowState == WindowState.Normal && locked)
+        {
+            _adjusting = true;
+            Height = Math.Max(MinHeight, ActualWidth * 3.0 / 5.0);
+            _adjusting = false;
+        }
+        _lastW = ActualWidth;
+        _lastH = ActualHeight;
+        if (notify) PostEvent("toast", locked ? "已锁定窗口比例 5:3" : "已取消比例锁定，可自由拉伸");
+    }
+
+    private void Post(object obj)
+    {
+        var json = JsonSerializer.Serialize(obj, _json);
+        Dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                Web.CoreWebView2?.PostWebMessageAsJson(json);
+            }
+            catch
+            {
+            }
+        });
+    }
+
+    private void PostEvent(string name, object data)
+    {
+        Post(new Dictionary<string, object> { ["event"] = name, ["data"] = data });
+    }
+
+    private async void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        int id = 0;
+        string action = "";
+        JsonElement payload = default;
+        try
+        {
+            using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number) id = idEl.GetInt32();
+            if (root.TryGetProperty("action", out var actEl)) action = actEl.GetString() ?? "";
+            if (root.TryGetProperty("payload", out var pl) && pl.ValueKind == JsonValueKind.Object) payload = pl.Clone();
+        }
+        catch
+        {
+            return;
+        }
+        Logger.Write("action " + action);
+        try
+        {
+            var data = await DispatchAsync(action, payload);
+            Post(new Dictionary<string, object> { ["id"] = id, ["ok"] = true, ["data"] = data });
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("action " + action + " failed: " + ex.Message);
+            Post(new Dictionary<string, object> { ["id"] = id, ["ok"] = false, ["error"] = ex.Message });
+        }
+    }
+
+    private static string GetString(JsonElement p, string name)
+    {
+        if (p.ValueKind != JsonValueKind.Object) return null;
+        if (!p.TryGetProperty(name, out var el)) return null;
+        return el.ValueKind == JsonValueKind.String ? el.GetString() : null;
+    }
+
+    private async Task<object> DispatchAsync(string action, JsonElement payload)
+    {
+        switch (action)
+        {
+            case "init":
+            {
+                return new
+                {
+                    version = "0.1.0",
+                    settings = new
+                    {
+                        theme = _settings.Theme,
+                        aspectLocked = _settings.AspectLocked,
+                        outputDir = _settings.OutputDir,
+                        rememberPassword = _settings.RememberPassword,
+                        autoCheckUpdate = _settings.AutoCheckUpdate,
+                        autoSyncWiki = _settings.AutoSyncWiki,
+                        updateRepo = _settings.UpdateRepo,
+                        customBg = _settings.CustomBgData,
+                        afterAction = _settings.AfterAction
+                    },
+                    wiki = _wiki,
+                    runtime = RuntimeService.Scan(),
+                    engines = _engines.Describe()
+                };
+            }
+            case "window":
+            {
+                var op = GetString(payload, "op");
+                switch (op)
+                {
+                    case "min": WindowState = WindowState.Minimized; break;
+                    case "max": WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; break;
+                    case "close": Close(); break;
+                    case "drag": BeginWindowDrag(); break;
+                }
+                return true;
+            }
+            case "settings.save":
+            {
+                if (payload.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in payload.EnumerateObject())
+                    {
+                        switch (prop.Name)
+                        {
+                            case "theme": _settings.Theme = prop.Value.GetString() ?? "night"; break;
+                            case "aspectLocked": _settings.AspectLocked = prop.Value.GetBoolean(); ApplyAspectLock(_settings.AspectLocked, true); break;
+                            case "outputDir": _settings.OutputDir = prop.Value.GetString() ?? ""; break;
+                            case "rememberPassword": _settings.RememberPassword = prop.Value.GetBoolean(); break;
+                            case "autoCheckUpdate": _settings.AutoCheckUpdate = prop.Value.GetBoolean(); break;
+                            case "autoSyncWiki": _settings.AutoSyncWiki = prop.Value.GetBoolean(); break;
+                            case "updateRepo": _settings.UpdateRepo = prop.Value.GetString() ?? ""; break;
+                            case "customBg": _settings.CustomBgData = prop.Value.GetString() ?? ""; break;
+                            case "afterAction": _settings.AfterAction = prop.Value.GetString() ?? "仅通知"; break;
+                        }
+                    }
+                    SettingsStore.Save(_settings);
+                }
+                return true;
+            }
+            case "pickFile":
+            {
+                var dlg = new OpenFileDialog { Multiselect = true, Filter = "所有文件|*.*" };
+                return dlg.ShowDialog(this) == true ? dlg.FileNames : Array.Empty<string>();
+            }
+            case "pickFolder":
+            {
+                var dlg = new OpenFolderDialog();
+                return dlg.ShowDialog(this) == true ? dlg.FolderName : null;
+            }
+            case "task.start":
+            {
+                var path = GetString(payload, "path") ?? "";
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) throw new Exception("文件不存在");
+                if (string.IsNullOrWhiteSpace(_settings.OutputDir)) return new { ok = false, code = "NO_OUTPUT_DIR" };
+                Directory.CreateDirectory(_settings.OutputDir);
+                var output = _settings.OutputDir;
+                _lastTaskPath = path;
+                var taskId = Guid.NewGuid().ToString("N")[..8];
+                var cts = new CancellationTokenSource();
+                _taskCts[taskId] = cts;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var snap = new TaskSnapshot();
+                        await _runner.RunAsync(path, output, s0 => { snap = s0; PostEvent("task", s0); }, AskPasswordAsync, cts.Token, taskId);
+                        if (snap.Status == "done" && _settings.AfterAction == "完成后打开输出目录" && Directory.Exists(output))
+                        {
+                            try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{output}\"") { UseShellExecute = true }); } catch { }
+                        }
+                    }
+                    finally
+                    {
+                        _taskCts.Remove(taskId);
+                    }
+                });
+                return new { ok = true, taskId };
+            }
+            case "task.cancel":
+            {
+                var id = GetString(payload, "id") ?? "";
+                if (_taskCts.TryGetValue(id, out var cts)) cts.Cancel();
+                _pendingPassword?.TrySetResult(null);
+                Logger.Write("cancel task " + id);
+                return true;
+            }
+            case "password.answer":
+            {
+                var v = GetString(payload, "value");
+                _pendingPassword?.TrySetResult(v);
+                return true;
+            }
+            case "task.open":
+            {
+                var path = GetString(payload, "path");
+                if (!string.IsNullOrEmpty(path) && Directory.Exists(path)) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+                return true;
+            }
+            case "analyze.start":
+            {
+                var path = GetString(payload, "path") ?? "";
+                if (!File.Exists(path)) throw new Exception("文件不存在");
+                _ = RunAnalysisAsync(path, "deep");
+                return new { ok = true };
+            }
+            case "open.archpr":
+            {
+                var path = GetString(payload, "path") ?? "";
+                var exe = !string.IsNullOrEmpty(_settings.ArchprPath) && File.Exists(_settings.ArchprPath) ? _settings.ArchprPath : _engines.Archpr;
+                if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) throw new Exception("未找到 ARCHPR.exe（可将其放在程序目录，或在设置中配置路径）");
+                Process.Start(new ProcessStartInfo(exe, File.Exists(path) ? $"\"{path}\"" : "") { UseShellExecute = true });
+                return "已启动 ARCHPR";
+            }
+            case "analyze.cancel":
+            {
+                _analyzeCts?.Cancel();
+                return true;
+            }
+            case "analyze.answer":
+            {
+                var go = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("go", out var g) && g.ValueKind == JsonValueKind.True;
+                _pendingAnalyzeAnswer?.TrySetResult(go);
+                return true;
+            }
+            case "analyze.hex":
+            {
+                var path = GetString(payload, "path") ?? "";
+                if (!File.Exists(path)) throw new Exception("文件不存在");
+                long offset = 0;
+                var count = 512;
+                if (payload.ValueKind == JsonValueKind.Object)
+                {
+                    if (payload.TryGetProperty("offset", out var o) && o.TryGetInt64(out var ov)) offset = ov;
+                    if (payload.TryGetProperty("count", out var c) && c.TryGetInt32(out var cv)) count = Math.Max(16, Math.Min(4096, cv));
+                }
+                var total = new FileInfo(path).Length;
+                if (offset < 0) offset = 0;
+                if (offset > total) offset = total;
+                var dump = Formats.HexDumpRange(path, offset, count, out _);
+                return new { dump, offset, total };
+            }
+            case "file.props":
+            {
+                var path = GetString(payload, "path") ?? "";
+                if (!File.Exists(path)) throw new Exception("文件不存在");
+                return FileInspector.Describe(path);
+            }
+            case "file.hash":
+            {
+                var path = GetString(payload, "path") ?? "";
+                if (!File.Exists(path)) throw new Exception("文件不存在");
+                return FileInspector.Sha256(path);
+            }
+            case "open.external":
+            {
+                var tool = GetString(payload, "tool") ?? "";
+                var path = GetString(payload, "path") ?? "";
+                if (tool == "folder")
+                {
+                    if (File.Exists(path)) Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+                    else if (Directory.Exists(path)) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+                    return "已打开所在文件夹";
+                }
+                return "未执行操作";
+            }
+            case "pw.recover":
+            {
+                var rp = GetString(payload, "path") ?? "";
+                if (!File.Exists(rp)) throw new Exception("文件不存在");
+                _recoverCts?.Cancel();
+                _recoverCts = new CancellationTokenSource();
+                var cts = _recoverCts;
+                var rpath = rp;
+                var opt = new RecoverOptions();
+                if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("options", out var op) && op.ValueKind == JsonValueKind.Object)
+                {
+                    opt.Mode = GetString(op, "mode") ?? "dict";
+                    opt.WordlistPath = GetString(op, "wordlistPath") ?? "";
+                    if (op.TryGetProperty("rules", out var rEl) && rEl.ValueKind == JsonValueKind.True) opt.Rules = true;
+                    opt.Mask = GetString(op, "mask") ?? "";
+                    opt.Charset = GetString(op, "charset") ?? "0123456789";
+                    if (op.TryGetProperty("minLen", out var mn) && mn.TryGetInt32(out var mnv)) opt.MinLen = mnv;
+                    if (op.TryGetProperty("maxLen", out var mx) && mx.TryGetInt32(out var mxv)) opt.MaxLen = mxv;
+                    if (op.TryGetProperty("threads", out var th) && th.TryGetInt32(out var thv)) opt.Threads = thv;
+                    opt.StartFrom = GetString(op, "startFrom") ?? "";
+                    opt.EndAt = GetString(op, "endAt") ?? "";
+                    if (op.TryGetProperty("dictStartLine", out var dl) && dl.TryGetInt32(out var dlv)) opt.DictStartLine = dlv;
+                    if (op.TryGetProperty("smartMutations", out var sm) && sm.ValueKind == JsonValueKind.True) opt.SmartMutations = true;
+                    if (op.TryGetProperty("casePerms", out var cp) && cp.ValueKind == JsonValueKind.True) opt.CasePerms = true;
+                    if (op.TryGetProperty("oem", out var om) && om.ValueKind == JsonValueKind.True) opt.Oem = true;
+                    opt.RulesText = GetString(op, "rulesText") ?? "";
+                    opt.HashFilePath = GetString(op, "hashFilePath") ?? "";
+                    if (op.TryGetProperty("autoSave", out var asv) && asv.ValueKind == JsonValueKind.False) opt.AutoSave = false;
+                }
+                try
+                {
+                    var res = await Task.Run(() => RecoveryService.Recover(rpath, opt, pr => PostEvent("pw.progress", new { tries = pr.Tries, speed = pr.Speed, current = pr.Current, msg = pr.Message }), cts.Token));
+                    return new { found = res.Found, password = res.Password, message = res.Message, tries = res.Tries };
+                }
+                catch (OperationCanceledException)
+                {
+                    return new { found = false, password = "", message = "已停止恢复", tries = 0 };
+                }
+            }
+            case "pw.recoverCancel":
+                _recoverCts?.Cancel();
+                return true;
+            case "nav.ratings":
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/0.1.0");
+                var keysJson = "[]";
+                if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("keys", out var kEl) && kEl.ValueKind == JsonValueKind.Array)
+                {
+                    keysJson = kEl.GetRawText();
+                }
+                var content = new StringContent("{\"keys\":" + keysJson + "}", System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync("https://heyue-rating-worker.heyue-rating-api.workers.dev/ratings", content);
+                return await resp.Content.ReadAsStringAsync();
+            }
+            case "nav.fetch":
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/0.1.0");
+                return await http.GetStringAsync("https://heyue-org.github.io/web/assets/nav-pages/data.json");
+            }
+            case "runtime.scan":
+                return RuntimeService.Scan();
+            case "runtime.install":
+            {
+                var key = GetString(payload, "key") ?? "";
+                var msg = await RuntimeService.InstallAsync(key);
+                return new { msg };
+            }
+            case "wiki.sync":
+            {
+                _wiki = await WikiService.SyncAsync(_settings.WikiSourceUrl);
+                return _wiki;
+            }
+            case "update.check":
+                return await UpdateCheckAsync(false);
+            case "update.download":
+            {
+                var url = GetString(payload, "url");
+                if (!string.IsNullOrEmpty(url)) Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                return true;
+            }
+        }
+        throw new Exception("未知操作：" + action);
+    }
+
+    private async Task<string> AskPasswordAsync(string file, string layer)
+    {
+        _pendingPassword = new TaskCompletionSource<string>();
+        PostEvent("askPassword", new { file, layer, path = _lastTaskPath });
+        return await _pendingPassword.Task;
+    }
+
+    private async Task RunAnalysisAsync(string path, string mode)
+    {
+        _analyzeCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _analyzeCts = cts;
+        try
+        {
+            var plan = Analyzer.BuildPlan(path, mode == "deep");
+            PostAnalyze("status", null, "准备分析…");
+            await Task.Delay(300, cts.Token);
+            foreach (var step in plan)
+            {
+                cts.Token.ThrowIfCancellationRequested();
+                if (!string.IsNullOrEmpty(step.Ask))
+                {
+                    _pendingAnalyzeAnswer = new TaskCompletionSource<bool>();
+                    PostAnalyze("ask", null, step.Ask);
+                    var go = await _pendingAnalyzeAnswer.Task.WaitAsync(cts.Token);
+                    if (!go)
+                    {
+                        PostAnalyze("done", null, step.Stop);
+                        return;
+                    }
+                    PostAnalyze("status", null, "继续分析…");
+                    continue;
+                }
+                if (!string.IsNullOrEmpty(step.Status)) PostAnalyze("status", null, step.Status);
+                await Task.Delay(mode == "deep" ? 650 : 750, cts.Token);
+                PostAnalyze("leaf", step.Branch, step.Text);
+            }
+            cts.Token.ThrowIfCancellationRequested();
+            var final = Analyzer.ComposeFinal(path, false, null);
+            PostAnalyze("leaf", "concl", final);
+            await Task.Delay(200, cts.Token);
+            PostAnalyze("done", null, final);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            PostAnalyze("done", null, "分析失败：" + ex.Message);
+        }
+    }
+
+    private void PostAnalyze(string type, string branch, string text)
+    {
+        PostEvent("analyze", new { type, branch, text });
+    }
+
+    private async Task<object> UpdateCheckAsync(bool silent)
+    {
+        try
+        {
+            var repo = _settings.UpdateRepo;
+            if (string.IsNullOrWhiteSpace(repo)) return new { latest = (string)null, error = "未设置更新源" };
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/0.1.0");
+            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+            var resp = await http.GetAsync($"https://api.github.com/repos/{repo}/releases/latest");
+            if (!resp.IsSuccessStatusCode)
+            {
+                var err = (int)resp.StatusCode == 404 ? "仓库暂无发布版本" : $"GitHub 返回 {(int)resp.StatusCode}";
+                if ((int)resp.StatusCode == 404)
+                {
+                    var tagResp = await http.GetAsync($"https://api.github.com/repos/{repo}/tags?per_page=1");
+                    if (tagResp.IsSuccessStatusCode)
+                    {
+                        var tagBody = await tagResp.Content.ReadAsStringAsync();
+                        using var td = JsonDocument.Parse(tagBody);
+                        if (td.RootElement.ValueKind == JsonValueKind.Array && td.RootElement.GetArrayLength() > 0)
+                        {
+                            var tt = td.RootElement[0].TryGetProperty("name", out var tn) ? tn.GetString() ?? "" : "";
+                            var tv = tt.TrimStart('v', 'V');
+                            var hasNewTag = Version.TryParse(tv, out var lv2) && Version.TryParse("0.1.0", out var cv2) && lv2 > cv2;
+                            if (!silent && !hasNewTag) PostEvent("toast", "当前已是最新版本");
+                            return new { latest = hasNewTag ? tt : null, notes = "来自仓库 Tag：" + tt, url = $"https://github.com/{repo}/tree/{tt}", current = "0.1.0" };
+                        }
+                    }
+                }
+                if (!silent) PostEvent("toast", "检查更新失败：" + err);
+                return new { latest = (string)null, error = err };
+            }
+            var body = await resp.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            var tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
+            var notes = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
+            var url = root.TryGetProperty("html_url", out var u) ? u.GetString() ?? "" : "";
+            var latest = tag.TrimStart('v', 'V');
+            var current = "0.1.0";
+            var hasNew = Version.TryParse(latest, out var lv) && Version.TryParse(current, out var cv) && lv > cv;
+            if (!silent && !hasNew) PostEvent("toast", "当前已是最新版本");
+            return new { latest = hasNew ? tag : null, notes, url, current };
+        }
+        catch (Exception ex)
+        {
+            if (!silent) PostEvent("toast", "检查更新失败：" + ex.Message);
+            return new { latest = (string)null, error = ex.Message };
+        }
+    }
+}

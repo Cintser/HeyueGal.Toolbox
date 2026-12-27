@@ -1,0 +1,1791 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>合月亭｜GAL工具箱 · UI 模拟</title>
+<style>
+:root{
+  --desk-bg:#11151d;
+  --bg:#191d27;
+  --panel:#232836;
+  --panel-2:#2a3040;
+  --panel-3:#333b4e;
+  --panel-hover:#3c4559;
+  --line:rgba(255,255,255,.08);
+  --line-strong:rgba(255,255,255,.14);
+  --text:#eef2fa;
+  --text-2:#cfd7e6;
+  --muted:#9aa4ba;
+  --dim:#6f7a90;
+  --accent:#8aa6ff;
+  --accent-2:#6f86f5;
+  --accent-soft:rgba(138,166,255,.16);
+  --accent-line:rgba(138,166,255,.42);
+  --on-accent:#0d1220;
+  --ok:#5be08f;
+  --ok-soft:rgba(91,224,143,.13);
+  --warn:#ffcc5c;
+  --warn-soft:rgba(255,204,92,.13);
+  --err:#ff8a8a;
+  --err-soft:rgba(255,138,138,.13);
+  --glow-1:rgba(138,166,255,.18);
+  --glow-2:rgba(86,214,186,.09);
+  --modal-bg:#232938;
+  --modal-line:rgba(255,255,255,.1);
+  --scrim:rgba(8,11,18,.55);
+  --track:rgba(255,255,255,.08);
+  --win-shadow:0 34px 90px rgba(0,0,0,.55);
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --r:12px;
+}
+html[data-theme="yin"]{
+  --desk-bg:#17132b;
+  --bg:#211b3b;
+  --panel:#2c244c;
+  --panel-2:#352c5a;
+  --panel-3:#403569;
+  --panel-hover:#4b3f79;
+  --line:rgba(255,255,255,.1);
+  --line-strong:rgba(255,255,255,.17);
+  --text:#f5efff;
+  --text-2:#dbd0f7;
+  --muted:#b0a1d4;
+  --dim:#8475ab;
+  --accent:#bfa0ff;
+  --accent-2:#d79be8;
+  --accent-soft:rgba(191,160,255,.19);
+  --accent-line:rgba(191,160,255,.46);
+  --on-accent:#1d1233;
+  --ok:#6fe3a1;
+  --ok-soft:rgba(111,227,161,.14);
+  --warn:#ffd06b;
+  --warn-soft:rgba(255,208,107,.14);
+  --err:#ff93a3;
+  --err-soft:rgba(255,147,163,.14);
+  --glow-1:rgba(160,142,255,.26);
+  --glow-2:rgba(172,140,255,.15);
+  --modal-bg:#2c244c;
+  --modal-line:rgba(255,255,255,.12);
+  --scrim:rgba(12,7,24,.58);
+  --track:rgba(255,255,255,.1);
+  --win-shadow:0 34px 90px rgba(10,4,26,.6);
+}
+html[data-theme="day"]{
+  --desk-bg:#dde3ef;
+  --bg:#f6f8fc;
+  --panel:#ffffff;
+  --panel-2:#eef2f9;
+  --panel-3:#e2e8f3;
+  --panel-hover:#d6deec;
+  --line:rgba(22,34,64,.1);
+  --line-strong:rgba(22,34,64,.18);
+  --text:#1a2233;
+  --text-2:#3b4760;
+  --muted:#68738c;
+  --dim:#97a1b6;
+  --accent:#5b7cfa;
+  --accent-2:#7c6bf0;
+  --accent-soft:rgba(91,124,250,.12);
+  --accent-line:rgba(91,124,250,.42);
+  --on-accent:#ffffff;
+  --ok:#1fa863;
+  --ok-soft:rgba(31,168,99,.11);
+  --warn:#c2851a;
+  --warn-soft:rgba(194,133,26,.12);
+  --err:#d9534f;
+  --err-soft:rgba(217,83,79,.1);
+  --glow-1:rgba(91,124,250,.1);
+  --glow-2:rgba(255,176,132,.1);
+  --modal-bg:#ffffff;
+  --modal-line:rgba(22,34,64,.14);
+  --scrim:rgba(24,34,64,.3);
+  --track:rgba(22,34,64,.08);
+  --win-shadow:0 26px 70px rgba(40,60,110,.22);
+}
+html[data-theme="custom"]{}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--desk-bg);
+  color:var(--text);
+  font:13.5px/1.6 "Microsoft YaHei UI","Segoe UI",system-ui,sans-serif;
+  overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+  user-select:none;
+  transition:background .3s var(--ease);
+}
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;
+  background:
+    radial-gradient(700px 460px at 12% 0%, var(--glow-1), transparent 70%),
+    radial-gradient(620px 420px at 92% 100%, var(--glow-2), transparent 70%);
+}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+input{font:inherit;color:inherit;outline:none}
+svg{display:block;flex:none}
+
+.window{
+  position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(1180px,94vw,calc(88vh * 5 / 3));
+  aspect-ratio:5/3;
+  border-radius:18px;overflow:hidden;
+  background:var(--bg);
+  box-shadow:var(--win-shadow),0 0 0 1px var(--line);
+  transition:width .34s var(--ease),height .34s var(--ease),background .3s var(--ease);
+}
+.window.free{width:94vw;height:90vh;aspect-ratio:auto}
+.window::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:
+    radial-gradient(560px 360px at 4% -8%, var(--glow-1), transparent 70%),
+    radial-gradient(520px 360px at 104% 110%, var(--glow-2), transparent 72%);
+}
+.custom-img{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  transform-origin:center;display:none;pointer-events:none;
+}
+.custom-scrim{position:absolute;inset:0;display:none;background:linear-gradient(180deg,rgba(12,16,26,.62),rgba(12,16,26,.5))}
+html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{display:block}
+
+.app{position:relative;z-index:2;height:100%;display:flex;flex-direction:column}
+
+.titlebar{
+  height:46px;flex:none;display:flex;align-items:center;gap:10px;
+  padding:0 8px 0 14px;
+}
+.logo-img{width:22px;height:22px;border-radius:7px;object-fit:cover;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+.appname{font-size:13px;font-weight:600;letter-spacing:.3px}
+.ver{font-size:11px;color:var(--dim);margin-left:2px}
+.tb-space{flex:1}
+.tb-btn{
+  width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--muted);
+  transition:background .18s var(--ease),color .18s var(--ease),transform .18s var(--ease);position:relative;
+}
+.tb-btn:hover{background:var(--panel-2);color:var(--text)}
+.tb-btn:active{transform:scale(.92)}
+.tb-divider{width:1px;height:18px;background:var(--line);margin:0 4px}
+.win-ctrl{width:36px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--dim);transition:background .18s,color .18s}
+.win-ctrl:hover{background:var(--panel-2);color:var(--muted)}
+.udot{display:none;position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--accent);animation:pulse 2s infinite}
+@keyframes pulse{
+  0%{box-shadow:0 0 0 0 var(--accent-line)}
+  70%{box-shadow:0 0 0 7px transparent}
+  100%{box-shadow:0 0 0 0 transparent}
+}
+
+.body{flex:1;display:flex;min-height:0;border-top:1px solid var(--line)}
+
+.rail{width:78px;flex:none;padding:16px 9px;display:flex;flex-direction:column;align-items:center;gap:6px;position:relative}
+.pill{
+  position:absolute;left:9px;right:9px;top:16px;height:60px;border-radius:14px;
+  background:var(--accent-soft);border:1px solid var(--accent-line);
+  transition:transform .28s var(--ease),background .3s;pointer-events:none;
+}
+.nav{
+  width:60px;height:60px;border-radius:14px;position:relative;z-index:1;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);
+  transition:color .2s var(--ease);
+}
+.nav:hover{color:var(--text)}
+.nav.active{color:var(--accent)}
+.nav span{font-size:10.5px;letter-spacing:.4px}
+
+.main{flex:1;min-width:0;position:relative;overflow:hidden}
+.page{
+  position:absolute;inset:0;overflow-y:auto;padding:24px 28px 36px 24px;
+  opacity:0;transform:translateY(10px);pointer-events:none;
+  transition:opacity .24s var(--ease),transform .24s var(--ease);
+}
+.page.active{opacity:1;transform:none;pointer-events:auto}
+.page::-webkit-scrollbar{width:8px}
+.page::-webkit-scrollbar-thumb{background:var(--track);border-radius:8px}
+
+.phead{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:16px}
+.phead h1{font-size:19px;font-weight:600;letter-spacing:.3px}
+.phead p{font-size:12px;color:var(--muted);margin-top:2px}
+
+.btn{
+  display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 14px;border-radius:10px;
+  font-size:12.5px;background:var(--panel-3);color:var(--text);
+  transition:background .18s var(--ease),transform .18s var(--ease),opacity .2s;
+  white-space:nowrap;
+}
+.btn:hover{background:var(--panel-hover)}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));color:var(--on-accent);font-weight:600}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.ghost{background:var(--panel-2)}
+.btn.ghost:hover{background:var(--panel-3)}
+.btn:disabled{opacity:.45;cursor:default;transform:none}
+.btn.sm{height:28px;padding:0 11px;font-size:12px;border-radius:9px}
+
+.drop{
+  border:1.5px dashed var(--line-strong);border-radius:16px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 60%,transparent),color-mix(in srgb,var(--panel) 25%,transparent));
+  padding:24px 20px;display:flex;flex-direction:column;align-items:center;gap:9px;cursor:pointer;
+  transition:border-color .2s var(--ease),background .2s var(--ease),transform .2s var(--ease);
+}
+.drop:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+.drop.over{border-color:var(--accent);background:var(--accent-soft);transform:scale(1.008)}
+.drop .ico{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);margin-bottom:2px}
+.drop h3{font-size:14px;font-weight:600}
+.drop .sub{font-size:12px;color:var(--muted)}
+
+.sec-title{display:flex;align-items:center;justify-content:space-between;margin:20px 2px 10px}
+.sec-title h2{font-size:12.5px;font-weight:600;color:var(--muted);letter-spacing:.6px}
+
+.card{
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:15px 17px;
+  transition:border-color .2s var(--ease),background .3s var(--ease),opacity .25s var(--ease),transform .25s var(--ease);
+}
+.card + .card{margin-top:10px}
+.card:hover{border-color:var(--line-strong)}
+.card.pending{opacity:0;transform:translateY(8px)}
+.card.show{opacity:1;transform:none}
+
+.card-head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.fname{font-size:13.5px;font-weight:600}
+.fmeta{font-size:11.5px;color:var(--muted);margin-left:auto;white-space:nowrap}
+.card-actions{display:flex;gap:8px}
+
+.pipe{display:flex;align-items:flex-start;padding:2px 2px 0;overflow-x:auto}
+.node{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:82px;flex:none}
+.dot{
+  width:36px;height:36px;border-radius:12px;display:grid;place-items:center;
+  background:var(--panel-3);color:var(--dim);border:1px solid var(--line);
+  transition:all .3s var(--ease);
+}
+.nl{font-size:11.5px;color:var(--muted);transition:color .3s}
+.ns{font-size:10.5px;color:var(--dim);min-height:14px;transition:color .3s}
+.node.done .dot{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+.node.done .nl{color:var(--text)}
+.node.done .ns{color:var(--accent)}
+.node.run .dot{background:var(--accent);border-color:var(--accent);color:var(--on-accent);animation:breathe 1.4s var(--ease) infinite}
+.node.run .nl{color:var(--text)}
+.node.run .ns{color:var(--accent)}
+.node.fail .dot{background:var(--err-soft);border-color:var(--err);color:var(--err)}
+.node.fail .ns{color:var(--err)}
+.node.fail .nl{color:var(--text)}
+@keyframes breathe{
+  0%,100%{box-shadow:0 0 0 0 var(--accent-line)}
+  50%{box-shadow:0 0 0 6px transparent}
+}
+.link{flex:1;min-width:26px;height:2px;margin-top:17px;border-radius:2px;background:var(--track);position:relative;overflow:hidden}
+.link.done{background:linear-gradient(90deg,var(--accent),var(--accent-line))}
+.link.run::after{content:"";position:absolute;inset:0;width:40%;background:linear-gradient(90deg,transparent,var(--accent),transparent);animation:flow 1.1s linear infinite}
+@keyframes flow{from{transform:translateX(-100%)}to{transform:translateX(280%)}}
+
+.progress{height:4px;border-radius:4px;background:var(--track);margin-top:14px;overflow:hidden}
+.progress i{display:block;height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--accent-2),var(--accent));transition:width .55s var(--ease)}
+.log-line{margin-top:9px;font-size:11.5px;color:var(--muted);font-family:"Cascadia Mono",Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.done-chip{font-size:11px;color:var(--ok);background:var(--ok-soft);border-radius:999px;padding:1px 8px;margin-left:2px}
+.done-chip.warn{color:var(--warn);background:var(--warn-soft)}
+
+.env-row{display:grid;grid-template-columns:1fr 120px 110px;align-items:center;gap:14px;padding:12px 4px}
+.env-row + .env-row{border-top:1px solid var(--line)}
+.env-name{font-size:13px}
+.env-sub{font-size:11px;color:var(--dim);margin-top:1px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;border-radius:999px;padding:2px 10px;width:fit-content;white-space:nowrap}
+.chip.ok{color:var(--ok);background:var(--ok-soft)}
+.chip.bad{color:var(--warn);background:var(--warn-soft)}
+.chip.accent{color:var(--accent);background:var(--accent-soft)}
+.chip.done{color:var(--muted);background:var(--track)}
+
+.wiki-wrap{display:grid;grid-template-columns:170px 1fr;gap:20px;height:calc(100% - 58px)}
+.wcats{display:flex;flex-direction:column;gap:2px;padding-top:2px}
+.wcat{text-align:left;font-size:12.5px;color:var(--muted);padding:7px 11px;border-radius:9px;transition:background .18s,color .18s}
+.wcat:hover{background:var(--panel-2);color:var(--text)}
+.wcat.active{background:var(--accent-soft);color:var(--accent)}
+.wcontent{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 24px;overflow-y:auto;user-select:text}
+.wcontent::-webkit-scrollbar{width:8px}
+.wcontent::-webkit-scrollbar-thumb{background:var(--track);border-radius:8px}
+.wcontent h2{font-size:15.5px;margin:14px 0 7px}
+.wcontent h2:first-child{margin-top:0}
+.wcontent p{color:var(--text-2);font-size:13px;margin:6px 0}
+.wcontent ul,.wcontent ol{color:var(--text-2);font-size:13px;padding-left:20px;margin:6px 0}
+.wcontent li{margin:3px 0}
+.wcontent code{background:var(--panel-3);border-radius:5px;padding:1px 6px;font-size:12px;font-family:Consolas,monospace;color:var(--accent)}
+.wsearch{display:flex;align-items:center;gap:8px;height:32px;padding:0 11px;border-radius:10px;background:var(--panel-2);border:1px solid var(--line);color:var(--muted);width:210px}
+.wsearch input{background:none;border:none;flex:1;font-size:12.5px;color:var(--text)}
+.wsearch input::placeholder{color:var(--dim)}
+.sync-meta{font-size:11px;color:var(--dim);margin-right:4px}
+.wiki-tools{display:flex;align-items:center;gap:10px}
+.spin{animation:rot .8s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+
+.themes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:14px 0 16px}
+.theme-card{
+  border-radius:13px;padding:8px;background:var(--panel-2);border:1.5px solid var(--line);
+  display:flex;flex-direction:column;gap:7px;text-align:left;
+  transition:border-color .2s var(--ease),transform .2s var(--ease),background .2s;
+}
+.theme-card:hover{transform:translateY(-2px);border-color:var(--line-strong)}
+.theme-card.active{border-color:var(--accent);background:var(--accent-soft)}
+.theme-card span{font-size:11.5px;font-weight:600;padding:0 2px 2px;display:flex;align-items:center;gap:6px}
+.theme-card.active span::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);margin-left:auto}
+.sw{height:52px;border-radius:9px;position:relative;overflow:hidden;border:1px solid var(--line);background-size:cover;background-position:center}
+.sw::before{content:"";position:absolute;left:8px;top:8px;right:8px;bottom:8px;border-radius:6px}
+.sw i{position:absolute;right:9px;bottom:9px;width:22px;height:8px;border-radius:4px}
+.sw.sn{background:#1f2534}
+.sw.sn::before{background:#2b3244}
+.sw.sn i{background:linear-gradient(90deg,#8aa6ff,#6f86f5)}
+.sw.sy{background:#1d1837}
+.sw.sy::before{background:#2b2450}
+.sw.sy i{background:linear-gradient(90deg,#bfa0ff,#d79be8)}
+.sw.sd{background:#e8edf7}
+.sw.sd::before{background:#ffffff}
+.sw.sd i{background:linear-gradient(90deg,#5b7cfa,#7c6bf0)}
+.sw.sc{display:grid;place-items:center;background:var(--panel-3);color:var(--muted)}
+.sw.sc::before{display:none}
+.sw.sc.has{background-size:cover;background-position:center;border-color:transparent}
+.sw.sc.has svg{display:none}
+.theme-card .sw-change{position:absolute;left:6px;top:6px;background:rgba(10,14,24,.62);color:#fff;font-size:10px;border-radius:6px;padding:1px 6px;display:none}
+.theme-card .sw.sc.has .sw-change{display:block}
+
+.set-group{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:2px 18px;margin-bottom:11px}
+.set-row{display:flex;align-items:center;gap:16px;padding:11px 0}
+.set-row + .set-row{border-top:1px solid var(--line)}
+.set-label{font-size:13px}
+.set-desc{font-size:11.5px;color:var(--muted);margin-top:1px}
+.set-ctl{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
+.toggle{width:38px;height:21px;border-radius:999px;background:var(--panel-3);position:relative;transition:background .2s var(--ease)}
+.toggle::after{content:"";position:absolute;top:2.5px;left:2.5px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .22s var(--ease),background .2s}
+.toggle.on{background:var(--accent)}
+.toggle.on::after{transform:translateX(17px);background:var(--on-accent)}
+.toggle.on::after{background:#fff}
+.val{font-size:12.5px;color:var(--muted);max-width:250px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.val.missing{color:var(--warn);font-weight:600}
+
+.eng-row{display:grid;grid-template-columns:132px 1fr 78px;align-items:center;gap:14px;padding:11px 4px}
+.eng-row + .eng-row{border-top:1px solid var(--line)}
+.eng-name{font-size:13px;font-weight:600}
+.eng-desc{font-size:11.5px;color:var(--muted)}
+
+.mask{
+  position:fixed;inset:0;background:var(--scrim);backdrop-filter:blur(6px);
+  display:grid;place-items:center;z-index:50;opacity:0;pointer-events:none;transition:opacity .22s var(--ease);
+}
+.mask.show{opacity:1;pointer-events:auto}
+.modal{
+  width:392px;background:var(--modal-bg);border:1px solid var(--modal-line);border-radius:18px;
+  padding:22px 22px 18px;box-shadow:var(--win-shadow);
+  transform:translateY(10px) scale(.98);transition:transform .26s var(--ease);
+}
+.mask.show .modal{transform:none}
+.modal.shake{animation:shake .32s var(--ease)}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
+.modal h3{font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px}
+.layer-chip{font-size:10.5px;color:var(--warn);background:var(--warn-soft);border-radius:6px;padding:1px 7px;font-weight:500}
+.modal .msub{font-size:11.5px;color:var(--muted);margin:4px 0 12px}
+.attempts{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.att{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted)}
+.att .x{color:var(--dim)}
+.pw-input{
+  width:100%;height:38px;border-radius:11px;background:var(--panel-2);border:1px solid var(--line);
+  padding:0 12px;font-size:13px;color:var(--text);transition:border-color .2s;
+}
+.pw-input:focus{border-color:var(--accent-line)}
+.pw-input::placeholder{color:var(--dim)}
+.pw-hint{font-size:11px;color:var(--err);min-height:17px;margin:5px 2px 2px}
+.pw-row{display:flex;align-items:center;gap:8px;margin-top:4px}
+.pw-row .chk{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+.pw-row .chk i{width:14px;height:14px;border-radius:4px;border:1px solid var(--line-strong);display:inline-block}
+.pw-row .chk i.on{background:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--modal-bg)}
+.pw-btns{margin-left:auto;display:flex;gap:8px}
+
+.dir-opts{display:flex;flex-direction:column;gap:7px;margin-bottom:10px}
+.dir-opt{
+  display:flex;align-items:center;gap:9px;font-size:12px;color:var(--text-2);
+  background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:8px 11px;text-align:left;
+  transition:border-color .18s,background .18s;
+}
+.dir-opt:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+.dir-opt small{color:var(--dim);margin-left:auto}
+.dir-req{font-size:11px;color:var(--warn)}
+
+.popover{
+  position:absolute;top:52px;right:56px;width:300px;background:var(--modal-bg);
+  border:1px solid var(--modal-line);border-radius:16px;padding:16px;z-index:40;
+  box-shadow:var(--win-shadow);opacity:0;transform:translateY(-6px) scale(.98);pointer-events:none;
+  transition:opacity .2s var(--ease),transform .2s var(--ease);
+}
+.popover.show{opacity:1;transform:none;pointer-events:auto}
+.popover h4{font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.ver-tag{font-size:10.5px;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:1px 7px}
+.popover p{font-size:12px;color:var(--muted);margin:8px 0 12px}
+.pop-btns{display:flex;gap:8px;justify-content:flex-end}
+
+.toast-wrap{position:absolute;right:18px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:80;align-items:flex-end}
+.toast{
+  background:var(--modal-bg);border:1px solid var(--modal-line);border-radius:11px;
+  padding:9px 14px;font-size:12.5px;color:var(--text);box-shadow:var(--win-shadow);
+  animation:toastIn .28s var(--ease);
+}
+.toast.out{animation:toastOut .22s var(--ease) forwards}
+@keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes toastOut{to{opacity:0;transform:translateY(6px)}}
+
+.help-sheet{width:400px;background:var(--modal-bg);border:1px solid var(--modal-line);border-radius:18px;padding:22px;box-shadow:var(--win-shadow);transform:translateY(10px) scale(.98);transition:transform .26s var(--ease)}
+.mask.show .help-sheet{transform:none}
+.help-sheet h3{font-size:15px;font-weight:600;margin-bottom:12px}
+.help-item{display:flex;align-items:center;justify-content:space-between;padding:8px 0;font-size:12.5px;color:var(--text-2)}
+.help-item + .help-item{border-top:1px solid var(--line)}
+.kbd{font-size:11px;color:var(--muted);background:var(--panel-2);border-radius:6px;padding:2px 8px;font-family:Consolas,monospace}
+.help-note{font-size:11.5px;color:var(--dim);margin-top:12px}
+
+.crop-sheet{width:500px;background:var(--modal-bg);border:1px solid var(--modal-line);border-radius:18px;padding:20px;box-shadow:var(--win-shadow);transform:translateY(10px) scale(.98);transition:transform .26s var(--ease)}
+.mask.show .crop-sheet{transform:none}
+.crop-sheet h3{font-size:15px;font-weight:600}
+.crop-sheet .msub{font-size:11.5px;color:var(--muted);margin:4px 0 12px}
+.crop-frame{width:100%;aspect-ratio:5/3;border-radius:12px;overflow:hidden;position:relative;background:#0b0e14;cursor:grab;touch-action:none}
+.crop-frame:active{cursor:grabbing}
+.crop-frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform-origin:center;pointer-events:none;user-select:none}
+.crop-ctl{display:flex;align-items:center;gap:10px;margin:12px 2px 14px}
+.crop-ctl span{font-size:11.5px;color:var(--muted)}
+.crop-ctl input[type=range]{flex:1;accent-color:var(--accent)}
+.crop-btns{display:flex;justify-content:flex-end;gap:8px}
+
+.an-bar{display:flex;align-items:center;gap:12px;padding:10px 14px;flex-wrap:nowrap}
+.an-file{display:flex;align-items:center;gap:10px;flex:1 1 150px;min-width:0;cursor:pointer;padding:6px 9px;margin:-6px -9px;border-radius:12px;border:1px solid var(--line);transition:border-color .18s var(--ease),background .18s var(--ease)}
+.an-file:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+.an-file > div:last-child{min-width:0;flex:1}
+.an-file .fname,.an-file .an-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.an-fico{width:36px;height:36px;border-radius:11px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;flex:none}
+.an-sub{font-size:11px;color:var(--dim)}
+.an-files{display:flex;gap:6px;flex:none;flex-wrap:nowrap}
+.an-bar .seg{flex:none}
+.an-bar #anRun{flex:none}
+.fchip{font-size:11.5px;padding:4px 10px;border-radius:999px;background:var(--panel-2);color:var(--muted);border:1px solid var(--line);transition:all .18s var(--ease)}
+.fchip:hover{color:var(--text);border-color:var(--line-strong)}
+.fchip.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line)}
+.seg{margin-left:auto;display:flex;background:var(--panel-2);border:1px solid var(--line);border-radius:11px;padding:3px;gap:2px}
+.seg-btn{font-size:12px;padding:4px 12px;border-radius:8px;color:var(--muted);transition:all .2s var(--ease)}
+.seg-btn:hover{color:var(--text)}
+.seg-btn.on{background:var(--accent);color:var(--on-accent);font-weight:600}
+
+.an-map-card{margin-top:10px;padding:14px 16px 12px}
+.an-head{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--muted);letter-spacing:.5px}
+.an-badge{font-size:10.5px;background:var(--panel-2);border-radius:6px;padding:1px 7px;color:var(--muted)}
+.mind{display:flex;align-items:center;min-height:200px;padding:14px 2px 6px;overflow-x:auto}
+.mind::-webkit-scrollbar{height:6px}
+.mind::-webkit-scrollbar-thumb{background:var(--track);border-radius:6px}
+.mroot{flex:none;display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;border-radius:12px;padding:9px 14px;
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));color:var(--on-accent);box-shadow:0 6px 18px rgba(0,0,0,.16);white-space:nowrap}
+.mroot.ghost{background:var(--panel-2);color:var(--dim);font-weight:500;box-shadow:none}
+.mbranches{position:relative;display:flex;flex-direction:column;gap:12px;padding-left:30px}
+.mbranches:empty{display:none}
+.mbranches::before{content:"";position:absolute;left:14px;top:22px;bottom:22px;width:2px;border-radius:2px;background:var(--line-strong)}
+.mbranch{position:relative;display:flex;align-items:flex-start;gap:12px;animation:leafIn .3s var(--ease)}
+.mbranch::before{content:"";position:absolute;left:-16px;top:17px;width:16px;height:2px;background:var(--line-strong)}
+.mb-node{flex:none;display:flex;align-items:center;gap:7px;background:var(--panel-2);border:1px solid var(--line-strong);border-radius:11px;padding:7px 12px;font-size:12px;font-weight:600;color:var(--text);white-space:nowrap}
+.mb-node svg{color:var(--accent)}
+.mleaves{display:flex;flex-direction:column;gap:6px;border-left:2px solid var(--line);padding-left:14px;margin-left:2px}
+.mleaf{font-size:11.5px;color:var(--text-2);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 11px;max-width:490px;line-height:1.55;animation:leafIn .32s var(--ease)}
+@keyframes leafIn{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
+
+.an-status{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);min-height:38px}
+.as-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none;transition:background .2s}
+.as-dot.run{background:var(--accent);animation:pulse 1.4s infinite}
+.as-dot.ok{background:var(--ok)}
+.as-dot.err{background:var(--err)}
+.an-ask{display:none;margin-top:8px;align-items:center;gap:12px;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:11px;padding:9px 12px;font-size:12.5px;color:var(--text);animation:leafIn .28s var(--ease)}
+.an-ask.show{display:flex}
+.an-ask .abtns{margin-left:auto;display:flex;gap:8px;flex:none}
+
+.an-result{display:none;margin-top:10px;padding:14px 16px}
+.an-result.show{display:block;animation:leafIn .3s var(--ease)}
+.res-label{font-size:11px;color:var(--muted);letter-spacing:.5px;margin-bottom:4px}
+.res-text{font-size:13.5px;font-weight:600;line-height:1.6}
+.res-btns{display:flex;gap:8px;margin-top:11px}
+
+.an-manual{display:none;margin-top:10px;padding:14px 16px}
+.an-manual.show{display:block;animation:leafIn .3s var(--ease)}
+.man-note{font-size:11.5px;color:var(--muted)}
+.tool-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:11px}
+.tool-btn{display:flex;align-items:center;gap:8px;font-size:12.5px;padding:10px 12px;border-radius:10px;background:var(--panel-2);border:1px solid var(--line);color:var(--text-2);transition:all .18s var(--ease);text-align:left}
+.tool-btn svg{color:var(--muted);flex:none}
+.tool-btn:hover{border-color:var(--accent-line);color:var(--text);background:var(--accent-soft)}
+.tool-btn:hover svg{color:var(--accent)}
+.hex-wrap{display:none;margin-top:11px}
+.hex-wrap.show{display:block}
+.hexdump{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:11.5px/1.7 Consolas,monospace;color:var(--text-2);white-space:pre;overflow:auto;max-height:300px;min-height:58px}
+.hex-bar{display:none;align-items:center;gap:8px;margin-top:8px;font-size:11.5px;color:var(--muted)}
+.hex-bar span{flex:1}
+html[data-host="1"] .hex-bar{display:flex}
+.wcontent img{cursor:zoom-in;max-width:100%;border-radius:10px}
+#imgMask{background:rgba(5,7,11,.82);cursor:zoom-out}
+#imgMask img{max-width:88vw;max-height:88vh;border-radius:12px;box-shadow:0 24px 70px rgba(0,0,0,.6);transform:scale(.96);transition:transform .22s var(--ease)}
+#imgMask.show img{transform:scale(1)}
+.prop-modal{width:470px;max-height:78vh;display:flex;flex-direction:column}
+.prop-list{overflow-y:auto;margin:8px 0 12px;padding-right:4px;user-select:text}
+.prop-row{display:flex;gap:12px;padding:7px 2px;font-size:12px;border-bottom:1px solid var(--line)}
+.prop-row:last-child{border-bottom:none}
+.prop-k{color:var(--muted);width:88px;flex:none}
+.prop-v{color:var(--text-2);flex:1;word-break:break-all;font-family:Consolas,"Microsoft YaHei UI",monospace}
+html[data-host="1"] .window{position:fixed;left:0;top:0;inset:0;width:100%;height:100%;aspect-ratio:auto;border-radius:0;box-shadow:none;transform:none;transition:none}
+html[data-host="1"] body{background:var(--bg)}
+
+.rec-tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.rec-tab{font-size:12px;padding:6px 13px;color:var(--muted);border-radius:9px 9px 0 0;border:1px solid transparent;border-bottom:none;transition:all .18s var(--ease)}
+.rec-tab:hover{color:var(--text)}
+.rec-tab.on{color:var(--accent);background:var(--accent-soft);border-color:var(--accent-line)}
+.rec-pane{display:none}
+.rec-pane.on{display:block;min-height:158px}
+.rec-checks{display:grid;grid-template-columns:1fr 1fr;gap:9px 14px;margin-bottom:12px}
+.chk{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--text-2);white-space:nowrap;cursor:pointer}
+.chk i{width:14px;height:14px;border-radius:4px;border:1px solid var(--line-strong);display:inline-block;flex:none;transition:all .15s}
+.chk i.on{background:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--modal-bg)}
+.rec-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.rec-grid2 label,.rec-lbl{display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--muted)}
+.rec-lbl{margin-bottom:10px}
+.pw-row .chk{white-space:nowrap}
+#page-nav{padding:16px 22px 14px 14px}
+#page-nav.active{display:flex}
+.nv-wrap{display:flex;gap:16px;flex:1;min-width:0;min-height:0;width:100%}
+.nv-side{width:148px;flex:none;display:flex;flex-direction:column;gap:2px;overflow-y:auto}
+.nv-label{font-size:11px;color:var(--dim);padding:8px 12px 4px;letter-spacing:.5px}
+.nv-cat{text-align:left;font-size:12.5px;padding:8px 12px;border-radius:10px;color:var(--muted);border-left:3px solid transparent;transition:all .18s var(--ease)}
+.nv-cat:hover{background:var(--panel-2);color:var(--text)}
+.nv-cat.on{background:var(--accent-soft);color:var(--accent);border-left-color:var(--accent);font-weight:600}
+.nv-main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.nv-head{display:flex;align-items:flex-end;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.nv-head h2{font-size:20px;font-weight:700}
+.nv-count{font-size:11.5px;color:var(--muted);margin-top:2px}
+.nv-tools{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+.nv-tools .wsearch{width:230px;flex:none}
+.nv-main{overflow:hidden}
+.nv-wrap{overflow:hidden}
+.nv-select{height:32px;border-radius:10px;background:var(--panel-2);border:1px solid var(--line);color:var(--text);padding:0 10px;font-size:12px;outline:none}
+.nv-grid{flex:1;overflow-y:auto;overflow-x:hidden;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:2px 6px 16px 2px;align-content:start;grid-auto-rows:max-content}
+.nv-grid::-webkit-scrollbar{width:8px}
+.nv-grid::-webkit-scrollbar-thumb{background:var(--track);border-radius:8px}
+.nv-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 14px 14px;display:flex;flex-direction:column;gap:7px;transition:all .2s var(--ease);min-width:0;min-height:0}
+.nv-card .nv-row{min-width:0}
+.nv-grid > *{min-width:0}
+.nv-card:hover{border-color:var(--accent-line);transform:translateY(-2px)}
+.nv-name{font-size:14px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-decoration:none;display:block}
+.nv-name:hover{color:var(--accent)}
+.nv-uid{font-size:10.5px;color:var(--dim);font-family:Consolas,monospace;letter-spacing:.6px}
+.nv-row{display:flex;gap:6px;font-size:11.5px;color:var(--muted);align-items:flex-start;line-height:1.5}
+.nv-k{color:var(--dim);flex:none}
+.nv-link{color:var(--accent);text-decoration:none;overflow-wrap:anywhere;word-break:break-all}
+.nv-link:hover{text-decoration:underline}
+.nv-rel{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px}
+.nv-rate{cursor:pointer;align-items:center;flex-wrap:wrap}
+.nv-stars{display:inline-flex;gap:1px;color:var(--dim);font-size:12px;line-height:1}
+.nv-star.on{color:#ffcc5c}
+.nv-rate-info{font-size:11px;color:var(--muted);margin-left:2px}
+.nv-rate-info b{color:#ffcc5c}
+.nv-btn{margin-top:auto;width:100%;text-align:center;padding:6px 20px;border-radius:9px;background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--accent);font-size:12px;font-weight:600;text-decoration:none;transition:all .18s}
+.nv-btn:hover{background:var(--accent);color:var(--on-accent)}
+.nv-empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:48px 0;font-size:13px}
+.nv-empty button{margin-top:10px}
+.nv-d-head{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.nv-d-logo{width:44px;height:44px;border-radius:12px;object-fit:cover;background:var(--panel-3);flex:none}
+.nv-d-title{font-size:17px;font-weight:700;color:var(--text);word-break:break-all}
+.nv-d-uid{font-size:11px;color:var(--dim);font-family:Consolas,monospace;margin-top:2px}
+.nv-d-row{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:12.5px;color:var(--text-2);line-height:1.6}
+.nv-d-k{width:64px;flex:none;color:var(--muted)}
+.nv-d-v{flex:1;min-width:0;word-break:break-all}
+.nv-d-actions{display:flex;gap:8px;margin-top:14px}
+.nv-d-actions .btn{flex:1;justify-content:center}
+</style>
+</head>
+<body>
+<div class="window" id="win">
+  <img class="custom-img" id="customImg" alt="">
+  <div class="custom-scrim"></div>
+  <div class="app">
+    <div class="titlebar">
+      <img class="logo-img" src="assets/biglogo.png" alt="合月亭">
+      <div class="appname">合月亭｜GAL工具箱</div>
+      <div class="ver">v0.1.0</div>
+      <div class="tb-space"></div>
+      <button class="tb-btn" id="helpBtn" title="帮助">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.2a2.7 2.7 0 1 1 3.9 2.4c-.8.4-1.3 1-1.3 1.9"/><circle cx="12" cy="17.2" r=".6" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="tb-btn" id="updateBtn" title="更新">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
+        <i class="udot" id="udot"></i>
+      </button>
+      <button class="tb-btn" id="gearBtn" title="设置">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+      <div class="tb-divider"></div>
+      <div class="win-ctrl"><svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.3"><path d="M1 6h10"/></svg></div>
+      <div class="win-ctrl"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1" y="1" width="10" height="10" rx="1.5"/></svg></div>
+      <div class="win-ctrl"><svg width="11" height="11" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></div>
+    </div>
+
+    <div class="body">
+      <div class="rail">
+        <div class="pill" id="pill"></div>
+        <button class="nav active" data-page="tasks">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 3.9 6.2A2 2 0 0 1 5.8 5h4.4l2 2.4h6a2 2 0 0 1 2 2v8.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 11h18"/></svg>
+          <span>任务</span>
+        </button>
+        <button class="nav" data-page="analyze">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15.2 15.2 4.3 4.3"/><path d="M7.5 10.5h1.6l1.1-2.3 1.5 4.2 1.1-1.9h1.2"/></svg>
+          <span>分析</span>
+        </button>
+        <button class="nav" data-page="env">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.4 10"/></svg>
+          <span>环境</span>
+        </button>
+        <button class="nav" data-page="wiki">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2 2 0 0 1 6 3.5h13v15H6a2 2 0 0 0-2 2z"/><path d="M4 20.5V5.5"/><path d="M8.5 7.5h6M8.5 11h4.5"/></svg>
+          <span>Wiki</span>
+        </button>
+        <button class="nav" data-page="nav">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.8 2.8 4.2 6 4.2 9s-1.4 6.2-4.2 9c-2.8-2.8-4.2-6-4.2-9s1.4-6.2 4.2-9z"/></svg>
+          <span>导航</span>
+        </button>
+        <button class="nav" data-page="settings">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg>
+          <span>设置</span>
+        </button>
+      </div>
+
+      <div class="main">
+        <section class="page active" id="page-tasks">
+          <div class="phead">
+            <div>
+              <h1>任务</h1>
+              <p>拖入任意文件或文件夹，自动逐层识别并解包</p>
+            </div>
+          </div>
+
+          <div class="drop" id="drop">
+            <div class="ico">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5"/><path d="m7.5 9.5 4.5-4.5 4.5 4.5"/><path d="M4 16.5V18a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1.5"/></svg>
+            </div>
+            <h3>拖入文件或文件夹</h3>
+            <div class="sub">松手即开始 · 按文件头魔数识别，加密与压缩优先处理</div>
+            <button class="btn ghost sm" id="pickBtn" style="margin-top:4px">选择文件</button>
+          </div>
+
+          <div class="sec-title"><h2>最近任务</h2></div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="fname">ATRI -My Dear Moments- 汉化补丁.rar</div>
+              <span class="done-chip">已完成</span>
+              <div class="fmeta">4 层 · 2.4 GB · 18.2s</div>
+              <div class="card-actions" style="margin-left:12px"><button class="btn sm ghost">打开目录</button></div>
+            </div>
+            <div class="pipe">
+              <div class="node done">
+                <div class="dot"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.6"/><path d="m5 17 4.5-4.5 3 3 3-2.5 3.5 3"/></svg></div>
+                <div class="nl">图种</div><div class="ns">已拆分</div>
+              </div>
+              <div class="link done"></div>
+              <div class="node done">
+                <div class="dot"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/><path d="M9 9h6v6H9z"/></svg></div>
+                <div class="nl">解压内核</div><div class="ns">已解包</div>
+              </div>
+              <div class="link done"></div>
+              <div class="node done">
+                <div class="dot"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></div>
+                <div class="nl">ENC 解密</div><div class="ns">已解密</div>
+              </div>
+              <div class="link done"></div>
+              <div class="node done">
+                <div class="dot"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 5 6h5l2 2h9v10.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/><path d="m9.5 13 2 2 3.5-3.5"/></svg></div>
+                <div class="nl">落底</div><div class="ns">44 个文件</div>
+              </div>
+            </div>
+            <div class="log-line">已输出至 D:\GAL\Extracted\ATRI_汉化补丁 · 日志已保存</div>
+          </div>
+
+          <div class="card pending" id="demoCard">
+            <div class="card-head">
+              <div class="fname">CLANNAD_FULL.7z</div>
+              <div class="fmeta" id="demoMeta">0%</div>
+              <div class="card-actions" style="margin-left:12px">
+                <button class="btn sm ghost" id="demoOpen" style="display:none">打开目录</button>
+                <button class="btn sm ghost" id="demoRetry" style="display:none">重试</button>
+              </div>
+            </div>
+            <div class="pipe">
+              <div class="node" id="n0">
+                <div class="dot"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></div>
+                <div class="nl">ENC 解密</div><div class="ns"></div>
+              </div>
+              <div class="link" id="l0"></div>
+              <div class="node" id="n1">
+                <div class="dot"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/><path d="M9 9h6v6H9z"/></svg></div>
+                <div class="nl">解压内核</div><div class="ns"></div>
+              </div>
+              <div class="link" id="l1"></div>
+              <div class="node" id="n2">
+                <div class="dot"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v6m0 0-2.5-2.5M12 10l2.5-2.5"/><path d="M5 13.5v3A2.5 2.5 0 0 0 7.5 19h9a2.5 2.5 0 0 0 2.5-2.5v-3"/></svg></div>
+                <div class="nl">LZ4 解压</div><div class="ns"></div>
+              </div>
+              <div class="link" id="l2"></div>
+              <div class="node" id="n3">
+                <div class="dot"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 5 6h5l2 2h9v10.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/><path d="m9.5 13 2 2 3.5-3.5"/></svg></div>
+                <div class="nl">落底</div><div class="ns"></div>
+              </div>
+            </div>
+            <div class="progress"><i id="demoBar"></i></div>
+            <div class="log-line" id="demoLog">等待开始…（解压 / 解密前需先在设置中手动指定输出目录）</div>
+          </div>
+        </section>
+
+        <section class="page" id="page-env">
+          <div class="phead">
+            <div>
+              <h1>环境</h1>
+              <p>检测游戏运行所需的运行库，缺失项可一键安装</p>
+            </div>
+            <button class="btn ghost">重新检测</button>
+          </div>
+          <div class="card" style="padding:6px 18px">
+            <div class="env-row">
+              <div><div class="env-name">Visual C++ 2015–2022</div><div class="env-sub">x86 · x64</div></div>
+              <span class="chip ok">正常</span>
+              <button class="btn sm ghost" disabled>已安装</button>
+            </div>
+            <div class="env-row">
+              <div><div class="env-name">Visual C++ 2013</div><div class="env-sub">x86 · x64</div></div>
+              <span class="chip ok">正常</span>
+              <button class="btn sm ghost" disabled>已安装</button>
+            </div>
+            <div class="env-row">
+              <div><div class="env-name">Visual C++ 2010</div><div class="env-sub">x86 · x64</div></div>
+              <span class="chip ok">正常</span>
+              <button class="btn sm ghost" disabled>已安装</button>
+            </div>
+            <div class="env-row">
+              <div><div class="env-name">Visual C++ 2008</div><div class="env-sub">x86 · x64</div></div>
+              <span class="chip bad" id="st2008">缺失</span>
+              <button class="btn sm primary" id="inst2008">安装</button>
+            </div>
+            <div class="env-row">
+              <div><div class="env-name">DirectX 9.0c 运行库</div><div class="env-sub">d3dx9 / XAudio2 等旧版组件</div></div>
+              <span class="chip bad">缺失</span>
+              <button class="btn sm primary">修复</button>
+            </div>
+          </div>
+          <div style="margin-top:10px;font-size:11.5px;color:var(--dim);padding:0 4px">安装会从微软官方地址下载并依次静默执行，触发 UAC 前会有提示。离线时可在设置中指定本地安装包目录。</div>
+        </section>
+
+        <section class="page" id="page-analyze">
+          <div class="phead">
+            <div>
+              <h1>分析工具</h1>
+            </div>
+          </div>
+
+          <div class="card an-bar">
+            <div class="an-file" id="anFileBox" title="点击查看文件属性">
+              <div class="an-fico">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>
+              </div>
+              <div>
+                <div class="fname" id="anName">未选择文件</div>
+                <div class="an-sub" id="anSub">选择示例文件或拖入文件</div>
+              </div>
+            </div>
+            <div class="an-files" id="anFiles">
+              <button class="fchip" data-f="cover">cover_2048.png</button>
+              <button class="fchip" data-f="lz4">patch.lz4</button>
+              <button class="fchip" data-f="sfx">setup.exe</button>
+            </div>
+            <div class="seg" id="anSeg">
+              <button class="seg-btn on" data-mode="auto">自动分析</button>
+              <button class="seg-btn" data-mode="manual">专业工具</button>
+            </div>
+            <button class="btn primary" id="anRun">开始分析</button>
+          </div>
+
+          <div class="card an-map-card" id="anMapCard">
+            <div class="an-head"><span>推理过程</span><span class="an-badge" id="anModeTag">自动分析</span></div>
+            <div class="mind" id="mind">
+              <div class="mroot ghost" id="mroot">等待选择文件</div>
+              <div class="mbranches" id="mbranches"></div>
+            </div>
+            <div class="an-status" id="anStatus"><span class="as-dot" id="asDot"></span><span id="anStatusTxt">选择文件后点击「开始分析」</span></div>
+            <div class="an-ask" id="anAsk">
+              <span id="anAskTxt"></span>
+              <div class="abtns">
+                <button class="btn sm ghost" id="askStop">采用当前结果</button>
+                <button class="btn sm primary" id="askGo">继续分析</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card an-result" id="anResult">
+            <div class="res-label">分析结果</div>
+            <div class="res-text" id="resText"></div>
+            <div class="res-btns">
+              <button class="btn sm primary" id="resGo">按此结果开始解包</button>
+              <button class="btn sm ghost" id="resCopy">复制分析报告</button>
+            </div>
+          </div>
+
+          <div class="card an-manual" id="anManual">
+            <div class="tool-grid">
+              <button class="tool-btn" data-tool="hex">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6 3 12l5 6"/><path d="m16 6 5 6-5 6"/><path d="m13.5 5-3 14"/></svg>
+                十六进制查看
+              </button>
+              <button class="tool-btn" data-tool="folder">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 5 6h5l2 2h9v10.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>
+                打开所在文件夹
+              </button>
+              <button class="tool-btn" data-tool="sha">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 7 20M17 4l-2 16M4 9h16M3 15h16"/></svg>
+                复制 SHA-256
+              </button>
+            </div>
+            <div class="hex-wrap" id="hexWrap">
+              <pre class="hexdump" id="hexdump"></pre>
+              <div class="hex-bar">
+                <button class="btn sm ghost" id="hexPrev">上一页</button>
+                <span id="hexInfo"></span>
+                <button class="btn sm ghost" id="hexNext">下一页</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-wiki">
+          <div class="phead">
+            <div>
+              <h1>Wiki</h1>
+              <p>内置离线知识库 · 来自合月亭 Wiki</p>
+            </div>
+            <div class="wiki-tools">
+              <div class="wsearch">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+                <input placeholder="搜索条目…">
+              </div>
+              <span class="sync-meta" id="syncMeta">上次同步 2026-12-20</span>
+              <button class="btn ghost sm" id="syncBtn">
+                <svg id="syncIco" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg>
+                <span id="syncTxt">同步数据</span>
+              </button>
+            </div>
+          </div>
+          <div class="wiki-wrap">
+            <div class="wcats">
+              <button class="wcat">Wiki 说明</button>
+              <button class="wcat">下载相关问题</button>
+              <button class="wcat">解密相关问题</button>
+              <button class="wcat active">解压相关问题</button>
+              <button class="wcat">运行相关问题</button>
+              <button class="wcat">GAL 常用工具</button>
+              <button class="wcat">专业术语参考</button>
+              <button class="wcat">疑难杂症</button>
+            </div>
+            <div class="wcontent">
+              <h2>解压相关问题</h2>
+              <p><b>打开文件后缀显示</b>：在资源管理器“查看”中勾选“文件扩展名”，否则无法判断压缩格式与分卷。</p>
+              <p><b>常规流程</b>：如果解压软件不会自动创建文件夹，请先建好文件夹再把压缩包放进去解压，避免文件散落各处。右击压缩包 → 解压到当前文件夹。</p>
+              <ul>
+                <li>分卷压缩（<code>001</code> / <code>part1</code> / <code>Z01</code> 等）：必须全部下载齐全，名称与大小一致，只解压排首位的包。</li>
+                <li>后缀是 <code>exe</code> 的可能是自解压程序，双击可解压但中毒风险更高，建议先按归档解析而不是直接运行。</li>
+              </ul>
+              <h2>解压遇到问题</h2>
+              <ul>
+                <li><b>解压失败</b>：可能是下载不全或出错，先更换解压内核尝试（成功率约 30%），再重新下载。</li>
+                <li><b>密码错误</b>：是否和提取码搞混，是否多复制了空格。</li>
+                <li><b>密码忘了</b>：尝试包内预览密码、压缩包属性里的作者信息，最后才考虑字典或掩码爆破，成功率不高。</li>
+              </ul>
+              <h2>本软件的处理方式</h2>
+              <p>内置统一解压内核与 ENC 解密能力，遇到加密压缩包时优先执行解密再解包；拖入任意文件后按文件头魔数识别类型并逐层剥离，全程不会把中间文件散落在源目录。</p>
+              <p>仍无法解决时，可前往左侧其他条目查看 <b>解密相关问题</b>（ENC、LZ4、图片混淆、图种、PPT 打包）与 <b>运行相关问题</b>（乱码转区、运行库、路径问题）。</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-nav">
+          <div class="nv-wrap">
+            <aside class="nv-side" id="nvSide"></aside>
+            <div class="nv-main">
+              <div class="nv-head">
+                <div>
+                  <h2 id="nvTitle">GAL</h2>
+                  <div class="nv-count" id="nvCount">共 0 个站点</div>
+                </div>
+                <div class="nv-tools">
+                  <div class="wsearch">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+                    <input id="nvSearch" placeholder="搜索站点名称、备注或链接或UID…">
+                  </div>
+                  <select class="nv-select" id="nvSort">
+                    <option value="default">默认</option>
+                    <option value="az">按名称排序 (A-Z)</option>
+                  </select>
+                  <button class="btn sm ghost" id="nvCols">4 列</button>
+                </div>
+              </div>
+              <div class="nv-grid" id="nvGrid"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-settings">
+          <div class="phead">
+            <div>
+              <h1>设置</h1>
+              <p>外观 · 引擎 · 常规 · 更新 · 关于</p>
+            </div>
+          </div>
+
+          <div class="set-group">
+            <div class="themes">
+              <button class="theme-card active" data-theme="night">
+                <div class="sw sn"><i></i></div>
+                <span>夜色 · 提亮</span>
+              </button>
+              <button class="theme-card" data-theme="yin">
+                <div class="sw sy"><i></i></div>
+                <span>合月紫</span>
+              </button>
+              <button class="theme-card" data-theme="day">
+                <div class="sw sd"><i></i></div>
+                <span>昼白</span>
+              </button>
+              <button class="theme-card" id="customCard" data-theme="custom">
+                <div class="sw sc" id="customSw">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.4"/><path d="m4.5 17 4-3.6 3 2.6 3.2-2.8 4.3 3.8"/></svg>
+                  <span class="sw-change" id="swChange">更换图片</span>
+                </div>
+                <span>自定义图片</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="set-group">
+            <div class="set-row">
+              <div><div class="set-label">默认输出目录（必填）</div><div class="set-desc">解压与解密前必须手动指定，不自动写入源目录</div></div>
+              <div class="set-ctl"><span class="val missing" id="dirVal">未设置</span><button class="btn sm primary" id="dirPick">选择</button></div>
+            </div>
+            <div class="set-row">
+              <div><div class="set-label">完成后动作</div><div class="set-desc">任务结束后的默认行为</div></div>
+              <div class="set-ctl"><span class="val" id="doneActionVal">仅通知</span><button class="btn sm ghost" id="doneActionBtn">修改</button></div>
+            </div>
+            <div class="set-row">
+              <div><div class="set-label">记住解压密码</div><div class="set-desc">使用 DPAPI 加密保存，不存明文</div></div>
+              <div class="set-ctl"><button class="toggle on" data-toggle></button></div>
+            </div>
+            <div class="set-row">
+              <div><div class="set-label">锁定窗口比例 5:3（横向）</div><div class="set-desc">默认强制 5:3，关闭后窗口可自由拉伸</div></div>
+              <div class="set-ctl"><button class="toggle on" id="lockToggle"></button></div>
+            </div>
+          </div>
+
+          <div class="set-group">
+            <div class="set-row">
+              <div><div class="set-label">自动检查软件更新</div><div class="set-desc">从 GitHub Releases 获取版本信息，启动后静默检查</div></div>
+              <div class="set-ctl"><button class="toggle on" data-toggle></button></div>
+            </div>
+            <div class="set-row">
+              <div><div class="set-label">自动同步 Wiki 数据</div><div class="set-desc">拉取清单并校验哈希后原子替换，旧版本保留可回滚</div></div>
+              <div class="set-ctl"><button class="toggle on" data-toggle></button></div>
+            </div>
+            <div class="set-row">
+              <div><div class="set-label">更新源</div><div class="set-desc">软件更新与数据清单所在的 GitHub 仓库</div></div>
+              <div class="set-ctl"><span class="val">geometric-dev/gal-toolbox</span><button class="btn sm ghost">编辑</button></div>
+            </div>
+          </div>
+
+          <div class="set-group">
+            <div class="set-row">
+              <div><div class="set-label">关于</div><div class="set-desc">合月亭｜GAL工具箱 v0.1.0 · 第三方许可证声明</div></div>
+              <div class="set-ctl"><button class="btn sm ghost" id="checkBtn">检查更新</button></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div class="popover" id="updatePop">
+    <h4>发现新版本 <span class="ver-tag">v0.2.0</span></h4>
+    <p>新增：运行库一键修复；修复：分卷缺失时的提示文案。</p>
+    <div class="pop-btns">
+      <button class="btn sm ghost" id="laterBtn">稍后</button>
+      <button class="btn sm primary" id="nowBtn">立即更新</button>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toasts"></div>
+</div>
+
+<div class="mask" id="pwMask">
+  <div class="modal" id="pwModal">
+    <h3>需要解压密码 <span class="layer-chip">ENC · Paranoia Works</span></h3>
+    <div class="msub">CLANNAD_FULL.7z → 第 1 层 / 共 4 层 · 优先解密</div>
+    <div class="attempts" id="attempts">
+      <div class="att"><span class="x">✗</span><span>空密码</span><span class="x">失败</span></div>
+      <div class="att"><span class="x">✗</span><span>历史密码</span><span class="x">未命中</span></div>
+      <div class="att"><span class="x">✗</span><span>包内 / 文件属性</span><span class="x">未发现</span></div>
+    </div>
+    <input class="pw-input" id="pwInput" type="password" placeholder="输入密码（演示：任意非空内容）" autocomplete="off">
+    <div class="pw-hint" id="pwHint"></div>
+    <div class="pw-row">
+      <button class="chk" id="rememberChk"><i id="rememberBox"></i>记住此密码</button>
+      <button class="btn sm ghost" id="recoverBtn" style="display:none">破解密码</button>
+      <div class="pw-btns">
+        <button class="btn ghost" id="pwCancel">取消</button>
+        <button class="btn primary" id="pwOk">解密</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="dirMask">
+  <div class="modal">
+    <h3>设置输出目录 <span class="layer-chip" style="color:var(--warn);background:var(--warn-soft)">必填</span></h3>
+    <div class="msub">解压 / 加密解密前必须手动指定输出目录，不会自动写入源目录。</div>
+    <div class="dir-opts">
+      <button class="dir-opt" data-dir="D:\GAL\Extracted">D:\GAL\Extracted <small>推荐</small></button>
+      <button class="dir-opt" data-dir="E:\Downloads\Extracted">E:\Downloads\Extracted <small>上次使用</small></button>
+    </div>
+    <input class="pw-input" id="dirInput" placeholder="自定义路径，例如 D:\GAL\Extracted" autocomplete="off">
+    <div class="pw-hint" id="dirHint"></div>
+    <div class="pw-row">
+      <span class="dir-req">未设置时无法开始解压 / 解密任务</span>
+      <div class="pw-btns">
+        <button class="btn ghost" id="dirCancel">取消</button>
+        <button class="btn primary" id="dirOk">确认设置</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="propMask">
+  <div class="modal prop-modal">
+    <h3>文件属性</h3>
+    <div class="prop-list" id="propList"></div>
+    <div class="pw-row">
+      <div class="pw-btns"><button class="btn ghost" id="propClose">关闭</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="nvDetailMask">
+  <div class="modal" style="width:500px;max-height:80vh;overflow-y:auto">
+    <div id="nvDetailBody"></div>
+  </div>
+</div>
+
+<div class="mask" id="imgMask"><img id="imgBig" alt=""></div>
+
+<div class="mask" id="recMask">
+  <div class="modal" style="width:540px">
+    <h3>破解密码</h3>
+    <div class="msub" id="recFile"></div>
+    <div class="pw-row" style="margin-bottom:10px">
+      <span class="an-sub">攻击类型</span>
+      <div class="seg" id="recSeg" style="margin-left:auto">
+        <button class="seg-btn" data-rmode="brute">暴力</button>
+        <button class="seg-btn" data-rmode="mask">掩码</button>
+        <button class="seg-btn on" data-rmode="dict">字典</button>
+      </div>
+    </div>
+    <div class="rec-tabs" id="recTabs">
+      <button class="rec-tab" data-rtab="range">范围</button>
+      <button class="rec-tab" data-rtab="length">长度</button>
+      <button class="rec-tab on" data-rtab="dict">字典</button>
+      <button class="rec-tab" data-rtab="opts">选项</button>
+    </div>
+    <div class="rec-pane" data-rpane="range">
+      <div class="rec-checks">
+        <label class="chk"><i class="on" data-cbset="ABCDEFGHIJKLMNOPQRSTUVWXYZ"></i>大写拉丁 A–Z</label>
+        <label class="chk"><i class="on" data-cbset="abcdefghijklmnopqrstuvwxyz"></i>小写拉丁 a–z</label>
+        <label class="chk"><i class="on" data-cbset="0123456789"></i>数字 0–9</label>
+        <label class="chk"><i data-cbset="!@#$%^&*_-+= "></i>特殊符号 + 空格</label>
+        <label class="chk"><i data-cbset=" !&quot;#$%&amp;'()*+,-./:;&lt;=&gt;?@[\]^_`{|}~"></i>全部可打印</label>
+      </div>
+      <div class="rec-grid2">
+        <label>起始密码<input class="pw-input" id="recStartPw" placeholder="与结束密码同长度时生效"></label>
+        <label>结束密码<input class="pw-input" id="recEndPw" placeholder="留空为不限"></label>
+      </div>
+      <label class="rec-lbl">掩码（掩码模式使用）<input class="pw-input" id="recMaskInput" placeholder="?d 数字  ?l 小写  ?u 大写  ?s 符号  ?a 字母数字，如 ?d?d?d?d"></label>
+    </div>
+    <div class="rec-pane" data-rpane="length">
+      <div class="rec-grid2">
+        <label>最小密码长度<input class="pw-input" id="recMin" type="number" min="1" max="20" value="1"></label>
+        <label>最大密码长度<input class="pw-input" id="recMax" type="number" min="1" max="20" value="6"></label>
+      </div>
+      <div class="an-sub">暴力模式按勾选的字符集与长度区间枚举，超出长度 8 位时指数级增长。</div>
+    </div>
+    <div class="rec-pane on" data-rpane="dict">
+      <label class="rec-lbl">字典文件路径<input class="pw-input" id="recWL" readonly placeholder="未选择（使用内置词表）"></label>
+      <div class="pw-row" style="gap:10px;margin-bottom:10px">
+        <button class="btn sm ghost" id="recPickWL">选择字典…</button>
+        <span class="an-sub">起始行</span><input class="pw-input" id="recLine" type="number" min="0" value="0" style="width:88px;height:30px">
+      </div>
+      <div class="rec-checks" style="grid-template-columns:1fr">
+        <label class="chk"><i class="on" id="recSmart"></i>Smart mutations（大小写、首字母大写、追加常见后缀）</label>
+        <label class="chk"><i id="recCaseAll"></i>尝试所有大小写组合</label>
+        <label class="chk"><i id="recOem"></i>转换为 OEM 编码（GBK）</label>
+      </div>
+      <label class="rec-lbl" style="margin-bottom:0">规则（每行一条，hashcat 风格：l u c t r d $X ^X sXY 等）<textarea class="pw-input" id="recRules" rows="3" style="height:auto;padding:8px 10px;resize:vertical;font-family:Consolas,monospace" placeholder="$1&#10;$2&#10;l$2024"></textarea></label>
+    </div>
+    <div class="rec-pane" data-rpane="opts">
+      <div class="rec-grid2">
+        <label>线程数<input class="pw-input" id="recThreads" type="number" min="1" max="64" value="8"></label>
+      </div>
+      <label class="chk" style="margin-bottom:10px"><i class="on" id="recAutoSave"></i>自动保存进度（停止后下次自动续跑）</label>
+      <div class="an-sub" style="margin-bottom:10px">ZIP 支持 ZipCrypto 与 WinZip AES；RAR 仅支持字典模式。</div>
+      <div style="border-top:1px solid var(--line);padding-top:10px">
+        <div class="an-sub" style="margin-bottom:6px">GPU 加速（hashcat）：RAR5 自动提取哈希，无需选择文件；需本机有 hashcat.exe（放程序 tools 目录或 PATH）</div>
+        <div class="pw-row" style="gap:8px">
+          <input class="pw-input" id="gpuHash" readonly placeholder="可留空（RAR5 自动提取）；ZIP 可选 zip2john 哈希" style="height:30px;flex:1">
+          <button class="btn sm ghost" id="gpuPickHash">选择…</button>
+          <button class="btn sm primary" id="gpuStart">GPU 破解</button>
+        </div>
+      </div>
+    </div>
+    <div class="pw-hint" id="recHint" style="color:var(--muted);min-height:34px"></div>
+    <div class="pw-row">
+      <button class="btn primary" id="recStart">开始破解</button>
+      <button class="btn ghost" id="recStop" style="display:none">停止</button>
+      <button class="btn ghost" id="recClose" style="margin-left:auto">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="helpMask">
+  <div class="help-sheet">
+    <h3>帮助</h3>
+    <div class="help-item"><span>开始任务</span><span class="kbd">拖入文件 / 文件夹</span></div>
+    <div class="help-item"><span>关闭弹窗</span><span class="kbd">Esc</span></div>
+    <div class="help-item"><span>打开设置</span><span class="kbd">Ctrl + ,</span></div>
+    <div class="help-item"><span>打开 Wiki</span><button class="btn sm ghost" id="helpWiki">前往 Wiki</button></div>
+    <div class="help-note">帮助内容后续补充；Wiki 页可离线查阅完整条目。</div>
+  </div>
+</div>
+
+<div class="mask" id="cropMask">
+  <div class="crop-sheet">
+    <h3>裁切背景图片</h3>
+    <div class="msub">拖动移动 · 滑块缩放 · 裁切比例为 5:3，与窗口一致</div>
+    <div class="crop-frame" id="cropFrame"><img id="cropImg" alt=""></div>
+    <div class="crop-ctl">
+      <span>缩放</span>
+      <input type="range" id="cropZoom" min="1" max="3" step="0.01" value="1">
+      <button class="btn sm ghost" id="cropReset">重置</button>
+    </div>
+    <div class="crop-btns">
+      <button class="btn ghost" id="cropCancel">取消</button>
+      <button class="btn primary" id="cropApply">应用为背景</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="filePick" accept="image/*" style="display:none">
+
+<script>
+const win = document.getElementById('win');
+const pages = [...document.querySelectorAll('.page')];
+const navs = [...document.querySelectorAll('.nav')];
+const pill = document.getElementById('pill');
+const pageIds = {tasks:0, analyze:1, env:2, wiki:3, nav:4, settings:5};
+const root = document.documentElement;
+
+function go(name){
+  pages.forEach(p=>p.classList.toggle('active', p.id === 'page-' + name));
+  navs.forEach(n=>n.classList.toggle('active', n.dataset.page === name));
+  pill.style.transform = 'translateY(' + (pageIds[name] * 66) + 'px)';
+}
+navs.forEach(n=>n.addEventListener('click',()=>go(n.dataset.page)));
+document.getElementById('gearBtn').addEventListener('click',()=>go('settings'));
+document.getElementById('helpWiki').addEventListener('click',()=>{closeMask('helpMask');go('wiki')});
+
+function toast(text){
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = text;
+  document.getElementById('toasts').appendChild(t);
+  setTimeout(()=>{t.classList.add('out'); setTimeout(()=>t.remove(),240)}, 2200);
+}
+function openMask(id){document.getElementById(id).classList.add('show')}
+function closeMask(id){document.getElementById(id).classList.remove('show')}
+
+document.getElementById('helpBtn').addEventListener('click',()=>openMask('helpMask'));
+document.getElementById('helpMask').addEventListener('click',e=>{if(e.target.id === 'helpMask') closeMask('helpMask')});
+
+const updPop = document.getElementById('updatePop');
+document.getElementById('updateBtn').addEventListener('click',e=>{e.stopPropagation();updPop.classList.toggle('show')});
+document.addEventListener('click',e=>{if(!updPop.contains(e.target)) updPop.classList.remove('show')});
+document.getElementById('laterBtn').addEventListener('click',()=>updPop.classList.remove('show'));
+document.getElementById('nowBtn').addEventListener('click',()=>{updPop.classList.remove('show');toast('已开始下载 v0.2.0（演示）')});
+document.getElementById('checkBtn').addEventListener('click',()=>{toast('正在检查更新…');setTimeout(()=>updPop.classList.add('show'),600)});
+
+document.querySelectorAll('[data-toggle]').forEach(t=>t.addEventListener('click',()=>t.classList.toggle('on')));
+
+const customBg = {url:'', fx:0, fy:0, zoom:1};
+const customImg = document.getElementById('customImg');
+const customSw = document.getElementById('customSw');
+const themeCards = [...document.querySelectorAll('.theme-card')];
+
+function positionCustom(){
+  if(!customBg.url) return;
+  const W = win.clientWidth, H = win.clientHeight;
+  const maxX = Math.max(0, (W * customBg.zoom - W) / 2);
+  const maxY = Math.max(0, (H * customBg.zoom - H) / 2);
+  const px = Math.max(-maxX, Math.min(maxX, customBg.fx * W));
+  const py = Math.max(-maxY, Math.min(maxY, customBg.fy * H));
+  customImg.style.transform = 'translate(' + px + 'px,' + py + 'px) scale(' + customBg.zoom + ')';
+}
+function setTheme(name){
+  root.setAttribute('data-theme', name);
+  themeCards.forEach(c=>c.classList.toggle('active', c.dataset.theme === name));
+  if(name === 'custom'){
+    customImg.src = customBg.url;
+    requestAnimationFrame(positionCustom);
+  }
+}
+themeCards.forEach(c=>{
+  if(c.dataset.theme && c.dataset.theme !== 'custom') c.addEventListener('click',()=>{
+    if(root.getAttribute('data-theme') !== c.dataset.theme){
+      setTheme(c.dataset.theme);
+      const names = {night:'夜色 · 提亮', yin:'合月紫', day:'昼白'};
+      toast('已切换风格：' + names[c.dataset.theme]);
+    }
+  });
+});
+window.addEventListener('resize',()=>{ if(root.getAttribute('data-theme') === 'custom') positionCustom(); });
+
+document.getElementById('customCard').addEventListener('click',e=>{
+  if(e.target.id === 'swChange' || !customBg.url){ document.getElementById('filePick').click(); return; }
+  setTheme('custom');
+  toast('已应用自定义背景');
+});
+document.getElementById('filePick').addEventListener('change',e=>{
+  const f = e.target.files && e.target.files[0];
+  if(!f) return;
+  openCrop(f);
+  e.target.value = '';
+});
+
+const cropMask = document.getElementById('cropMask');
+const cropFrame = document.getElementById('cropFrame');
+const cropImg = document.getElementById('cropImg');
+const cropZoom = document.getElementById('cropZoom');
+let cropState = {tx:0, ty:0, zoom:1, url:''};
+
+function clampCrop(){
+  const W = cropFrame.clientWidth, H = cropFrame.clientHeight;
+  const maxX = Math.max(0, (W * cropState.zoom - W) / 2);
+  const maxY = Math.max(0, (H * cropState.zoom - H) / 2);
+  cropState.tx = Math.max(-maxX, Math.min(maxX, cropState.tx));
+  cropState.ty = Math.max(-maxY, Math.min(maxY, cropState.ty));
+  cropImg.style.transform = 'translate(' + cropState.tx + 'px,' + cropState.ty + 'px) scale(' + cropState.zoom + ')';
+}
+function openCrop(file){
+  const url = URL.createObjectURL(file);
+  cropState = {tx:0, ty:0, zoom:1, url};
+  cropImg.src = url;
+  cropZoom.value = 1;
+  cropImg.style.transform = 'none';
+  openMask('cropMask');
+}
+cropZoom.addEventListener('input',()=>{
+  cropState.zoom = parseFloat(cropZoom.value);
+  clampCrop();
+});
+document.getElementById('cropReset').addEventListener('click',()=>{
+  cropState.tx = 0; cropState.ty = 0; cropState.zoom = 1;
+  cropZoom.value = 1; clampCrop();
+});
+let dragOn = false, dragX = 0, dragY = 0;
+cropFrame.addEventListener('pointerdown',e=>{
+  dragOn = true; dragX = e.clientX; dragY = e.clientY;
+  cropFrame.setPointerCapture(e.pointerId);
+});
+cropFrame.addEventListener('pointermove',e=>{
+  if(!dragOn) return;
+  cropState.tx += e.clientX - dragX;
+  cropState.ty += e.clientY - dragY;
+  dragX = e.clientX; dragY = e.clientY;
+  clampCrop();
+});
+['pointerup','pointercancel'].forEach(ev=>cropFrame.addEventListener(ev,()=>{dragOn = false}));
+document.getElementById('cropCancel').addEventListener('click',()=>closeMask('cropMask'));
+document.getElementById('cropApply').addEventListener('click',()=>{
+  customBg.url = cropState.url;
+  customBg.fx = cropState.tx / cropFrame.clientWidth;
+  customBg.fy = cropState.ty / cropFrame.clientHeight;
+  customBg.zoom = cropState.zoom;
+  customSw.classList.add('has');
+  customSw.style.backgroundImage = 'url("' + cropState.url + '")';
+  closeMask('cropMask');
+  setTheme('custom');
+  toast('已应用自定义背景');
+});
+cropMask.addEventListener('click',e=>{if(e.target.id === 'cropMask') closeMask('cropMask')});
+
+document.getElementById('lockToggle').addEventListener('click',function(){
+  this.classList.toggle('on');
+  win.classList.toggle('free', !this.classList.contains('on'));
+  setTimeout(()=>{ if(root.getAttribute('data-theme') === 'custom') positionCustom(); },360);
+});
+
+let outputDir = '';
+const dirVal = document.getElementById('dirVal');
+let dirResolve = null;
+
+function updateDirUI(){
+  if(outputDir){
+    dirVal.textContent = outputDir;
+    dirVal.classList.remove('missing');
+  }else{
+    dirVal.textContent = '未设置';
+    dirVal.classList.add('missing');
+  }
+}
+function openDirModal(){
+  return new Promise(resolve=>{
+    dirResolve = resolve;
+    const input = document.getElementById('dirInput');
+    const hint = document.getElementById('dirHint');
+    input.value = outputDir || '';
+    hint.textContent = '';
+    openMask('dirMask');
+    setTimeout(()=>input.focus(),120);
+  });
+}
+function finishDir(val){
+  closeMask('dirMask');
+  const r = dirResolve; dirResolve = null;
+  if(val){
+    outputDir = val;
+    updateDirUI();
+    if(r) r(val);
+  }else{
+    if(r) r(null);
+  }
+}
+document.getElementById('dirPick').addEventListener('click',()=>openDirModal());
+document.getElementById('dirCancel').addEventListener('click',()=>finishDir(null));
+document.getElementById('dirOk').addEventListener('click',()=>{
+  const v = document.getElementById('dirInput').value.trim();
+  if(!v){ document.getElementById('dirHint').textContent = '请选择或输入输出目录'; return; }
+  finishDir(v);
+});
+document.querySelectorAll('.dir-opt').forEach(b=>b.addEventListener('click',()=>{
+  document.getElementById('dirInput').value = b.dataset.dir;
+  document.getElementById('dirHint').textContent = '';
+}));
+document.getElementById('dirMask').addEventListener('click',e=>{if(e.target.id === 'dirMask') finishDir(null)});
+
+const drop = document.getElementById('drop');
+const demoCard = document.getElementById('demoCard');
+const nodes = [0,1,2,3].map(i=>document.getElementById('n'+i));
+const links = [0,1,2].map(i=>document.getElementById('l'+i));
+const bar = document.getElementById('demoBar');
+const logEl = document.getElementById('demoLog');
+const meta = document.getElementById('demoMeta');
+let running = false;
+
+function resetDemo(){
+  demoCard.classList.add('show');
+  nodes.forEach(n=>{n.className = 'node'; n.querySelector('.ns').textContent = ''});
+  links.forEach(l=>l.className = 'link');
+  bar.style.width = '0%';
+  meta.textContent = '0%';
+  logEl.textContent = '等待开始…';
+  document.getElementById('demoOpen').style.display = 'none';
+  document.getElementById('demoRetry').style.display = 'none';
+}
+function wait(ms){return new Promise(r=>setTimeout(r,ms))}
+function setStage(i, state, text, pct, log){
+  nodes[i].className = 'node ' + state;
+  if(text) nodes[i].querySelector('.ns').textContent = text;
+  bar.style.width = pct + '%';
+  meta.textContent = pct === 100 ? '4 层 · 已完成' : pct + '%';
+  if(log) logEl.textContent = log;
+}
+function askPassword(){
+  return new Promise(resolve=>{
+    const modal = document.getElementById('pwModal');
+    const input = document.getElementById('pwInput');
+    const hint = document.getElementById('pwHint');
+    input.value = ''; hint.textContent = '';
+    openMask('pwMask');
+    setTimeout(()=>input.focus(),120);
+    function cleanup(){
+      document.getElementById('pwOk').removeEventListener('click',onOk);
+      document.getElementById('pwCancel').removeEventListener('click',onCancel);
+      input.removeEventListener('keydown',onKey);
+      document.removeEventListener('keydown',onEsc);
+    }
+    function finish(v){ closeMask('pwMask'); cleanup(); resolve(v); }
+    function onOk(){
+      if(!input.value.trim()){
+        modal.classList.remove('shake'); void modal.offsetWidth; modal.classList.add('shake');
+        hint.textContent = '密码不正确，请重新输入（演示：非空即可）';
+        return;
+      }
+      finish(true);
+    }
+    function onCancel(){ finish(false); }
+    function onKey(e){ if(e.key === 'Enter') onOk(); }
+    function onEsc(e){ if(e.key === 'Escape') onCancel(); }
+    document.getElementById('pwOk').addEventListener('click',onOk);
+    document.getElementById('pwCancel').addEventListener('click',onCancel);
+    input.addEventListener('keydown',onKey);
+    document.addEventListener('keydown',onEsc);
+  });
+}
+
+async function runDemo(){
+  if(running) return;
+  if(!outputDir){
+    const chosen = await openDirModal();
+    if(!chosen){ toast('未设置输出目录，任务未开始'); return; }
+  }
+  running = true;
+  resetDemo();
+  await wait(60);
+  setStage(0,'run','优先解密',8,'识别到 ENC 加密流（伪装后缀 .7z），优先执行解密…');
+  await wait(900);
+  setStage(0,'run','等待密码',25,'等待输入密码…');
+  const ok = await askPassword();
+  if(!ok){
+    setStage(0,'fail','等待密码',25,'已取消输入，任务暂停在 ENC 层');
+    running = false;
+    document.getElementById('demoRetry').style.display = 'inline-flex';
+    logEl.textContent = '已取消输入，任务暂停在 ENC 层';
+    toast('已暂停：等待密码');
+    return;
+  }
+  setStage(0,'done','已解密',30,'ENC 解密完成 → 露出 7z 归档（3 个分卷）');
+  links[0].className = 'link done';
+  setStage(1,'run','解包中',42,'解压内核解包中…');
+  await wait(1200);
+  setStage(1,'done','已解包',55,'解压内核解包完成');
+  links[1].className = 'link done';
+  setStage(2,'run','解压中',66,'识别到 LZ4 压缩流，解压中…');
+  await wait(1000);
+  setStage(2,'done','已解压',82,'LZ4 解压完成');
+  links[2].className = 'link done';
+  setStage(3,'run','写出中',88,'写出落底文件…');
+  await wait(800);
+  setStage(3,'done','12 个文件',100,'已输出至 ' + outputDir);
+  document.getElementById('demoOpen').style.display = 'inline-flex';
+  running = false;
+  toast('任务完成 · 共 4 层');
+}
+
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',runDemo);
+document.getElementById('pickBtn').addEventListener('click',e=>{e.stopPropagation();runDemo()});
+drop.addEventListener('click',runDemo);
+document.getElementById('demoRetry').addEventListener('click',runDemo);
+document.getElementById('demoOpen').addEventListener('click',()=>toast('已在资源管理器中打开（演示）'));
+
+document.getElementById('inst2008').addEventListener('click',function(){
+  this.disabled = true; this.textContent = '安装中…';
+  setTimeout(()=>{
+    document.getElementById('st2008').className = 'chip ok';
+    document.getElementById('st2008').textContent = '正常';
+    this.textContent = '已完成';
+    toast('Visual C++ 2008 已安装');
+  },1400);
+});
+
+document.getElementById('syncBtn').addEventListener('click',function(){
+  const ico = document.getElementById('syncIco');
+  if(ico.classList.contains('spin')) return;
+  ico.classList.add('spin');
+  document.getElementById('syncTxt').textContent = '同步中…';
+  this.disabled = true;
+  setTimeout(()=>{
+    ico.classList.remove('spin');
+    document.getElementById('syncTxt').textContent = '同步数据';
+    this.disabled = false;
+    document.getElementById('syncMeta').textContent = '上次同步 2026-12-28';
+    toast('知识库已更新至 2026-12-28');
+  },1400);
+});
+
+document.querySelectorAll('.wcat').forEach(c=>c.addEventListener('click',()=>{
+  document.querySelectorAll('.wcat').forEach(x=>x.classList.remove('active'));
+  c.classList.add('active');
+}));
+
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey && e.key === ','){e.preventDefault();go('settings')}
+  if(e.key === 'Escape'){closeMask('helpMask');closeMask('pwMask');closeMask('cropMask');updPop.classList.remove('show')}
+});
+
+const anFiles = {
+  cover:{
+    name:'cover_2048.png', sub:'PNG 图片 · 6.8 MB',
+    steps:[
+      {st:'正在分析文件头…', b:'head', leaf:'读取前 16 字节：89 50 4E 47 0D 0A 1A 0A → 可能是 PNG 图片', wait:800},
+      {st:'校验后缀与文件体积…', b:'ext', leaf:'后缀 .png 与文件头一致；体积 6.8 MB 明显偏大', wait:700},
+      {st:'计算整体熵值…', b:'ext', leaf:'熵值 7.81 / 8.00（高熵）→ 可能含压缩或加密数据', wait:700, deep:true},
+      {st:'检查文件尾部结构…', b:'tail', leaf:'末尾发现 ZIP 结束记录 50 4B 05 06 → 可能是图种', wait:800},
+      {ask:'当前分析结果为「图种（PNG + ZIP）」，是否继续分析？', stop:'图种（PNG + ZIP）· 未继续深入'},
+      {st:'提取尾部 ZIP 目录…', b:'rule', leaf:'ZIP 内含 2 个条目：data.bin、readme.txt', wait:800},
+      {st:'检查内层文件头…', b:'head', leaf:'data.bin 头部为 "ENC1" 标识 → 可能是 ENC（Paranoia Works）加密文件', wait:800},
+      {st:'比对字符串特征…', b:'rule', leaf:'命中字符串 "Paranoia Works" → 支持 ENC 判断', wait:700, deep:true}
+    ],
+    final:'图种（PNG + ZIP）→ 内嵌 ENC 加密文件 → 建议流程：图种拆分 → ENC 解密 → 再按实际内容分析'
+  },
+  lz4:{
+    name:'patch.lz4', sub:'1.2 MB',
+    steps:[
+      {st:'正在分析文件头…', b:'head', leaf:'读取前 16 字节：45 4E 43 31 00 00 … → 命中 "ENC1" 魔数，而不是 LZ4 头 04 22 4D 18', wait:850},
+      {st:'比对后缀与文件头…', b:'ext', leaf:'后缀 .lz4 与实际格式不符 → 后缀不可信', wait:700},
+      {st:'计算整体熵值…', b:'ext', leaf:'熵值 7.94 / 8.00 → 符合加密数据特征', wait:700, deep:true},
+      {ask:'当前分析结果为「ENC 加密文件（后缀伪装为 .lz4）」，是否继续分析？', stop:'ENC 加密文件（后缀伪装为 .lz4）· 未继续深入'},
+      {st:'匹配内置规则库…', b:'rule', leaf:'命中规则：ENC 魔数 + 改后缀伪装（对应 Wiki 疑难杂症条目）', wait:700},
+      {st:'检查文件尾部…', b:'tail', leaf:'无 ZIP 结束记录、无分卷标记 → 不是图种或分卷', wait:700}
+    ],
+    final:'ENC 加密文件（后缀 .lz4 为伪装）→ 建议流程：直接 ENC 解密，解密后重新分析'
+  },
+  sfx:{
+    name:'setup.exe', sub:'24.6 MB',
+    steps:[
+      {st:'正在分析文件头…', b:'head', leaf:'MZ / PE 头 → 可能是 Windows 可执行文件', wait:800},
+      {st:'扫描资源段…', b:'rule', leaf:'资源段命中 RAR 签名 52 61 72 21 1A 07 → 可能是自解压程序（SFX）', wait:800},
+      {st:'检查文件尾部…', b:'tail', leaf:'结尾存在 RAR 结束标记 → 归档结构完整', wait:700},
+      {ask:'当前分析结果为「自解压 exe（SFX）」→ 内含 RAR 归档，是否继续分析？', stop:'自解压 exe（SFX）· 未继续深入'},
+      {st:'匹配内置规则库…', b:'rule', leaf:'命中规则：SFX → 建议按归档解析，不直接运行', wait:700}
+    ],
+    final:'自解压 exe（SFX）→ 建议流程：按 RAR 归档解包（不执行 exe）'
+  }
+};
+
+const bMeta = {
+  head:{label:'文件头', icon:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M8 6 3 12l5 6"/><path d="m16 6 5 6-5 6"/><path d="m13.5 5-3 14"/></svg>'},
+  ext:{label:'后缀与体积', icon:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>'},
+  tail:{label:'尾部结构', icon:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h10M4 17h16"/></svg>'},
+  rule:{label:'规则匹配', icon:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"/><path d="m8 12 2.5 2.5L16 9"/></svg>'},
+  concl:{label:'结论', icon:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'}
+};
+
+const anState = {key:null, mode:'auto', runId:0, running:false, resolver:null};
+const anRoot = document.getElementById('mroot');
+const anBranches = document.getElementById('mbranches');
+const anMapCard = document.getElementById('anMapCard');
+const anManual = document.getElementById('anManual');
+const anResult = document.getElementById('anResult');
+const anAsk = document.getElementById('anAsk');
+const anAskTxt = document.getElementById('anAskTxt');
+const anRunBtn = document.getElementById('anRun');
+const asDot = document.getElementById('asDot');
+const anStatusTxt = document.getElementById('anStatusTxt');
+
+function setAnStatus(text, cls){
+  asDot.className = 'as-dot' + (cls ? ' ' + cls : '');
+  anStatusTxt.textContent = text;
+}
+function resetAnView(){
+  anBranches.innerHTML = '';
+  anResult.classList.remove('show');
+  anAsk.classList.remove('show');
+  anState.resolver = null;
+}
+function selectAnFile(key){
+  cancelAnalysis();
+  anState.key = key;
+  const f = anFiles[key];
+  document.getElementById('anName').textContent = f.name;
+  document.getElementById('anSub').textContent = f.sub;
+  document.querySelectorAll('.fchip').forEach(c=>c.classList.toggle('on', c.dataset.f === key));
+  anRoot.classList.remove('ghost');
+  anRoot.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>' + f.name;
+  resetAnView();
+  setAnStatus('已选择文件，点击「开始分析」', '');
+}
+function cancelAnalysis(){
+  anState.runId++;
+  anState.running = false;
+  anRunBtn.disabled = false;
+  anRunBtn.textContent = '开始分析';
+  anAsk.classList.remove('show');
+  anState.resolver = null;
+}
+function addLeaf(key, text){
+  let br = anBranches.querySelector('[data-b="' + key + '"]');
+  if(!br){
+    br = document.createElement('div');
+    br.className = 'mbranch';
+    br.dataset.b = key;
+    br.innerHTML = '<div class="mb-node">' + bMeta[key].icon + bMeta[key].label + '</div><div class="mleaves"></div>';
+    anBranches.appendChild(br);
+  }
+  const leaf = document.createElement('div');
+  leaf.className = 'mleaf';
+  leaf.textContent = text;
+  br.querySelector('.mleaves').appendChild(leaf);
+  const mind = document.getElementById('mind');
+  mind.scrollTop = mind.scrollHeight;
+  mind.scrollLeft = mind.scrollWidth;
+}
+function askContinue(text){
+  return new Promise(resolve=>{
+    anAskTxt.textContent = text;
+    anAsk.classList.add('show');
+    anState.resolver = v=>{ anAsk.classList.remove('show'); anState.resolver = null; resolve(v); };
+  });
+}
+function finishAnalysis(text){
+  setAnStatus('分析完成', 'ok');
+  document.getElementById('resText').textContent = text;
+  anResult.classList.add('show');
+  anState.running = false;
+  anRunBtn.disabled = false;
+  anRunBtn.textContent = '重新分析';
+}
+async function runAnalysis(){
+  if(anState.running) return;
+  if(!anState.key){ toast('请先选择示例文件'); return; }
+  if(anState.mode === 'manual'){
+    anMapCard.style.display = 'none';
+    anResult.classList.remove('show');
+    anManual.classList.add('show');
+    toast('已切换到专业工具人工分析');
+    return;
+  }
+  const my = ++anState.runId;
+  anState.running = true;
+  anRunBtn.disabled = true;
+  anRunBtn.textContent = '分析中…';
+  resetAnView();
+  const f = anFiles[anState.key];
+  const steps = f.steps;
+  setAnStatus('准备分析…', 'run');
+  await wait(300);
+  for(const step of steps){
+    if(my !== anState.runId) return;
+    if(step.ask){
+      if(my !== anState.runId) return;
+      anRunBtn.disabled = false;
+      anRunBtn.textContent = '重新分析';
+      const goOn = await askContinue(step.ask);
+      if(my !== anState.runId) return;
+      if(goOn){
+        anRunBtn.disabled = true;
+        anRunBtn.textContent = '分析中…';
+        setAnStatus('继续分析…', 'run');
+        continue;
+      }
+      finishAnalysis(step.stop);
+      return;
+    }
+    setAnStatus(step.st, 'run');
+    await wait(step.wait);
+    if(my !== anState.runId) return;
+    addLeaf(step.b, step.leaf);
+  }
+  if(my !== anState.runId) return;
+  addLeaf('concl', f.final);
+  finishAnalysis(f.final);
+}
+document.querySelectorAll('.fchip').forEach(c=>c.addEventListener('click',()=>selectAnFile(c.dataset.f)));
+document.querySelectorAll('.seg-btn').forEach(b=>b.addEventListener('click',()=>{
+  cancelAnalysis();
+  anState.mode = b.dataset.mode;
+  document.querySelectorAll('.seg-btn').forEach(x=>x.classList.toggle('on', x === b));
+  const tag = {auto:'自动分析', manual:'专业工具'};
+  document.getElementById('anModeTag').textContent = tag[anState.mode];
+  if(anState.mode === 'manual'){
+    anMapCard.style.display = 'none';
+    anResult.classList.remove('show');
+    anManual.classList.add('show');
+  }else{
+    anMapCard.style.display = '';
+    anManual.classList.remove('show');
+    anRunBtn.textContent = '开始分析';
+    setAnStatus(anState.key ? '已选择文件，点击「开始分析」' : '选择文件后点击「开始分析」', '');
+  }
+}));
+anRunBtn.addEventListener('click',runAnalysis);
+document.getElementById('askGo').addEventListener('click',()=>{ if(anState.resolver) anState.resolver(true); });
+document.getElementById('askStop').addEventListener('click',()=>{ if(anState.resolver) anState.resolver(false); });
+document.getElementById('resGo').addEventListener('click',()=>{ go('tasks'); toast('已按分析结果开始解包（演示）'); });
+document.getElementById('resCopy').addEventListener('click',()=>toast('已复制分析报告（演示）'));
+function mockHex(offset){
+  offset = offset || 0;
+  const lines = [];
+  for(let r=0;r<24;r++){
+    const off = offset + r*16;
+    let hex = '';
+    for(let i=0;i<16;i++){ hex += (((off + i * 7) * 13) & 255).toString(16).padStart(2,'0').toUpperCase() + ' '; if(i===7) hex += ' '; }
+    lines.push(off.toString(16).toUpperCase().padStart(8,'0') + '  ' + hex + ' |................|');
+  }
+  return lines.join('\n');
+}
+let mockHexOffset = 0;
+function refreshMockHex(){
+  const pre = document.getElementById('hexdump');
+  pre.textContent = mockHex(mockHexOffset);
+  document.getElementById('hexInfo').textContent = '演示数据 · 偏移 0x' + mockHexOffset.toString(16).toUpperCase().padStart(8,'0');
+}
+document.querySelectorAll('.tool-btn').forEach(b=>b.addEventListener('click',()=>{
+  const tool = b.dataset.tool;
+  if(tool === 'hex'){
+    const w = document.getElementById('hexWrap');
+    if(!document.getElementById('hexdump').textContent) refreshMockHex();
+    w.classList.toggle('show');
+    return;
+  }
+  if(tool === 'sha'){ toast('已复制 SHA-256（演示）'); return; }
+  toast('已打开所在文件夹（演示）');
+}));
+document.getElementById('hexPrev').addEventListener('click',()=>{
+  mockHexOffset = Math.max(0, mockHexOffset - 384);
+  refreshMockHex();
+});
+document.getElementById('hexNext').addEventListener('click',()=>{
+  mockHexOffset += 384;
+  refreshMockHex();
+});
+
+function showPropsSample(){
+  const rows = [
+    ['文件名','cover_2048.png'],
+    ['完整路径','D:\\GAL\\Samples\\cover_2048.png'],
+    ['大小','7,130,624 字节（6.8 MB）'],
+    ['检测格式','PNG（图种：尾部含 ZIP）'],
+    ['扩展名','.png'],
+    ['创建时间','2026-12-20 14:22:08'],
+    ['修改时间','2026-12-20 14:22:08'],
+    ['访问时间','2026-12-28 02:10:41'],
+    ['属性','存档'],
+    ['SHA-256','3f9c…（演示）'],
+    ['SHA-1','a71b…（演示）'],
+    ['MD5','c0e4…（演示）'],
+    ['熵值','7.81 / 8.00']
+  ];
+  const list = document.getElementById('propList');
+  list.innerHTML = '';
+  rows.forEach(([k,v])=>{
+    const r = document.createElement('div');
+    r.className = 'prop-row';
+    const kk = document.createElement('div'); kk.className='prop-k'; kk.textContent = k;
+    const vv = document.createElement('div'); vv.className='prop-v'; vv.textContent = v;
+    r.appendChild(kk); r.appendChild(vv); list.appendChild(r);
+  });
+  openMask('propMask');
+}
+document.getElementById('anFileBox').addEventListener('click', showPropsSample);
+document.getElementById('propClose').addEventListener('click', ()=>closeMask('propMask'));
+document.getElementById('propMask').addEventListener('click', e=>{ if(e.target.id==='propMask') closeMask('propMask'); });
+const wc = document.getElementById('wcontent');
+wc.addEventListener('click', e=>{
+  if(e.target.tagName === 'IMG'){
+    document.getElementById('imgBig').src = e.target.src;
+    openMask('imgMask');
+  }
+});
+document.getElementById('imgMask').addEventListener('click', ()=>closeMask('imgMask'));
+
+go('tasks');
+</script>
+</body>
+</html>

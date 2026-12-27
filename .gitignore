@@ -1,0 +1,14 @@
+bin/
+obj/
+publish/
+.vs/
+*.user
+*.suo
+**/bin/
+**/obj/
+src/HeyueGal.Toolbox/tools/7zip/
+src/HeyueGal.Toolbox/tools/ssefenc/*.jar
+src/HeyueGal.Toolbox/tools/ssefenc/*.dll
+src/HeyueGal.Toolbox/tools/ssefenc/*.bin
+src/HeyueGal.Toolbox/tools/ssefenc/jre/
+logs/
