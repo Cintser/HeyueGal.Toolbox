@@ -1154,12 +1154,10 @@ html[data-host="1"] body{background:var(--bg)}
 
 <div class="mask" id="helpMask">
   <div class="help-sheet">
-    <h3>帮助</h3>
-    <div class="help-item"><span>开始任务</span><span class="kbd">拖入文件 / 文件夹</span></div>
-    <div class="help-item"><span>关闭弹窗</span><span class="kbd">Esc</span></div>
-    <div class="help-item"><span>打开设置</span><span class="kbd">Ctrl + ,</span></div>
-    <div class="help-item"><span>打开 Wiki</span><button class="btn sm ghost" id="helpWiki">前往 Wiki</button></div>
-    <div class="help-note">帮助内容后续补充；Wiki 页可离线查阅完整条目。</div>
+    <h3>关于</h3>
+    <div class="help-item"><span>合月亭｜GAL工具箱</span><span class="kbd">v0.1.0</span></div>
+    <div class="help-item"><span>全内置 Galgame 资源解压 · 解密 · 密码破解工具</span><span class="kbd">MIT</span></div>
+    <div class="help-item"><span>访问官网</span><a class="btn sm ghost" href="https://heyue-org.github.io/web/index.html" target="_blank" rel="noopener">访问官网</a></div>
   </div>
 </div>
 
@@ -1197,7 +1195,6 @@ function go(name){
 }
 navs.forEach(n=>n.addEventListener('click',()=>go(n.dataset.page)));
 document.getElementById('gearBtn').addEventListener('click',()=>go('settings'));
-document.getElementById('helpWiki').addEventListener('click',()=>{closeMask('helpMask');go('wiki')});
 
 function toast(text){
   const t = document.createElement('div');

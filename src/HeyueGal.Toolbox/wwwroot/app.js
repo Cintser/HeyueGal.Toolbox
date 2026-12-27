@@ -54,7 +54,6 @@ function go(name) {
 }
 navs.forEach(n => n.addEventListener('click', () => go(n.dataset.page)));
 document.getElementById('gearBtn').addEventListener('click', () => go('settings'));
-document.getElementById('helpWiki').addEventListener('click', () => { closeMask('helpMask'); go('wiki'); });
 
 function toast(text) {
   const t = document.createElement('div');
