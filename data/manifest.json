@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "updated": "2026-12-29",
+  "app": {
+    "version": "1.0"
+  },
+  "data": {
+    "wiki": {
+      "version": "2026.12.29.1",
+      "file": "data/wiki-data.json",
+      "sha256": "d826ceceaf4dc5aed0d23935e9fdb1aafcb881293931e50cf40e59f378db5ced"
+    },
+    "nav": {
+      "version": "2026.12.29.1",
+      "file": "data/nav-data.json",
+      "sha256": "40727a857d824509c4047a4a1bb9c9391adc7b36c15b640a1bcce303fa716630"
+    }
+  }
+}
