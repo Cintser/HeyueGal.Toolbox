@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Encodings.Web;
 using System.Windows;
@@ -37,6 +38,9 @@ public partial class MainWindow : Window
     private bool _useWindowRegion;
     private readonly List<IntPtr> _dropHwnds = new();
     private IOleDropTarget _dropTarget;
+    private System.Threading.Timer _ratingsTimer;
+    private int _ratingsBusy;
+    private const string RatingApiUrl = "https://heyue-rating-worker.heyue-rating-api.workers.dev/ratings";
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINTL
@@ -358,11 +362,27 @@ public partial class MainWindow : Window
             Web.AllowDrop = true;
             AppAssets.CleanupLegacyLoose();
             Logger.Write("webview init, wwwroot=" + AppPaths.WebRoot);
+            StartRatingsBackgroundRefresh();
             core.WebMessageReceived += OnWebMessage;
             core.NewWindowRequested += (s2, e2) =>
             {
-                try { if (!string.IsNullOrEmpty(e2.Uri)) Process.Start(new ProcessStartInfo(e2.Uri) { UseShellExecute = true }); } catch { }
+                OpenExternalUrl(e2.Uri);
                 e2.Handled = true;
+            };
+            // 安全边界：只允许应用自身页面在 WebView 内导航；其余跳转一律拦截并交给系统浏览器。
+            core.NavigationStarting += (s2, e2) =>
+            {
+                try
+                {
+                    var uri = e2.Uri ?? "";
+                    if (uri.StartsWith("https://app.local/", StringComparison.OrdinalIgnoreCase)) return;
+                    e2.Cancel = true;
+                    Logger.Write("blocked in-app navigation: " + uri);
+                    OpenExternalUrl(uri);
+                }
+                catch
+                {
+                }
             };
             core.NavigationCompleted += async (s, args) =>
             {
@@ -426,6 +446,7 @@ public partial class MainWindow : Window
             {
                 try { RevokeDragDrop(h); } catch { }
             }
+            try { _ratingsTimer?.Dispose(); } catch { }
             Web.Dispose();
         }
         catch
@@ -514,6 +535,29 @@ public partial class MainWindow : Window
         if (notify) PostEvent("toast", locked ? "已锁定窗口比例 5:3" : "已取消比例锁定，可自由拉伸");
     }
 
+    private static void OpenExternalUrl(string url)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(url)) return;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var u))
+            {
+                Logger.Write("reject url: " + url);
+                return;
+            }
+            if (u.Scheme != Uri.UriSchemeHttp && u.Scheme != Uri.UriSchemeHttps && u.Scheme != Uri.UriSchemeMailto)
+            {
+                Logger.Write("blocked url scheme: " + u.Scheme);
+                return;
+            }
+            Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("open external failed: " + ex.Message);
+        }
+    }
+
     private void Post(object obj)
     {
         var json = JsonSerializer.Serialize(obj, _json);
@@ -571,6 +615,12 @@ public partial class MainWindow : Window
         return el.ValueKind == JsonValueKind.String ? el.GetString() : null;
     }
 
+    private static int ClampPercent(JsonElement el)
+    {
+        var v = el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var i) ? i : 0;
+        return Math.Max(0, Math.Min(100, v));
+    }
+
     private async Task<object> DispatchAsync(string action, JsonElement payload)
     {
         switch (action)
@@ -590,7 +640,10 @@ public partial class MainWindow : Window
                         autoSyncWiki = _settings.AutoSyncWiki,
                         updateRepo = _settings.UpdateRepo,
                         customBg = _settings.CustomBgData,
-                        afterAction = _settings.AfterAction
+                        afterAction = _settings.AfterAction,
+                        bgBrightness = _settings.BgBrightness,
+                        cardBrightness = _settings.CardBrightness,
+                        cardBlur = _settings.CardBlur
                     },
                     wiki = _wiki,
                     runtime = RuntimeService.Scan(),
@@ -625,6 +678,9 @@ public partial class MainWindow : Window
                             case "autoSyncWiki": _settings.AutoSyncWiki = prop.Value.GetBoolean(); break;
                             case "updateRepo": _settings.UpdateRepo = prop.Value.GetString() ?? ""; break;
                             case "customBg": _settings.CustomBgData = prop.Value.GetString() ?? ""; break;
+                            case "bgBrightness": _settings.BgBrightness = ClampPercent(prop.Value); break;
+                            case "cardBrightness": _settings.CardBrightness = ClampPercent(prop.Value); break;
+                            case "cardBlur": _settings.CardBlur = ClampPercent(prop.Value); break;
                             case "afterAction": _settings.AfterAction = prop.Value.GetString() ?? "仅通知"; break;
                         }
                     }
@@ -813,11 +869,82 @@ public partial class MainWindow : Window
                 var resp = await http.PostAsync("https://heyue-rating-worker.heyue-rating-api.workers.dev/ratings", content);
                 return await resp.Content.ReadAsStringAsync();
             }
+            case "nav.cache":
+            {
+                var txt = TryReadText(AppPaths.NavCacheFile);
+                if (string.IsNullOrEmpty(txt)) return null;
+                var meta = MetaStore.Load(AppPaths.NavMetaFile);
+                return new { text = txt, version = meta?.Version ?? "", updatedAt = meta?.UpdatedAt ?? "" };
+            }
             case "nav.fetch":
             {
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
-                return await http.GetStringAsync("https://heyue-org.github.io/web/assets/nav-pages/data.json");
+                string txt = null;
+                var srcUsed = "";
+                var failed = false;
+                foreach (var url in new[]
+                {
+                    _settings.NavSourceUrl,
+                    "https://cintser.github.io/HeyueGal.Toolbox/data/nav-data.json",
+                    "https://heyue-org.github.io/web/assets/nav-pages/data.json"
+                })
+                {
+                    if (string.IsNullOrWhiteSpace(url)) continue;
+                    try
+                    {
+                        txt = await http.GetStringAsync(url);
+                        srcUsed = url;
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        failed = true;
+                        Logger.Write("nav.fetch fail " + url + ": " + ex.Message);
+                    }
+                }
+                if (string.IsNullOrEmpty(txt))
+                    throw new Exception(failed ? "获取导航数据失败，请检查网络连接" : "未配置导航数据源");
+                using (JsonDocument.Parse(txt)) { } // 校验是合法 JSON 再落盘
+                File.WriteAllText(AppPaths.NavCacheFile, txt, Encoding.UTF8);
+                var ver = await TryGetManifestVersionAsync(http, "nav");
+                var meta = new DataMeta
+                {
+                    Version = ver ?? "",
+                    UpdatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+                    Source = srcUsed
+                };
+                MetaStore.Save(AppPaths.NavMetaFile, meta);
+                Logger.Write("nav.fetch ok bytes=" + txt.Length + " version=" + meta.Version + " src=" + srcUsed);
+                return new { text = txt, version = meta.Version, updatedAt = meta.UpdatedAt };
+            }
+            case "data.check":
+            {
+                try
+                {
+                    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
+                    var mf = await http.GetStringAsync(_settings.DataManifestUrl);
+                    using var doc = JsonDocument.Parse(mf);
+                    var navLatest = "";
+                    var wikiLatest = "";
+                    if (doc.RootElement.TryGetProperty("data", out var dd))
+                    {
+                        if (dd.TryGetProperty("nav", out var nv) && nv.TryGetProperty("version", out var nvv)) navLatest = nvv.GetString() ?? "";
+                        if (dd.TryGetProperty("wiki", out var wk) && wk.TryGetProperty("version", out var wkv)) wikiLatest = wkv.GetString() ?? "";
+                    }
+                    var navCur = MetaStore.Load(AppPaths.NavMetaFile)?.Version ?? "";
+                    var wikiCur = MetaStore.Load(AppPaths.WikiMetaFile)?.Version ?? "";
+                    return new
+                    {
+                        nav = new { latest = navLatest, current = navCur, hasUpdate = !string.IsNullOrEmpty(navCur) && IsNewer(navLatest, navCur) },
+                        wiki = new { latest = wikiLatest, current = wikiCur, hasUpdate = !string.IsNullOrEmpty(wikiCur) && IsNewer(wikiLatest, wikiCur) }
+                    };
+                }
+                catch (Exception ex)
+                {
+                    return new { error = ex.Message };
+                }
             }
             case "runtime.scan":
                 return RuntimeService.Scan();
@@ -829,8 +956,27 @@ public partial class MainWindow : Window
             }
             case "wiki.sync":
             {
-                _wiki = await WikiService.SyncAsync(_settings.WikiSourceUrl);
-                return _wiki;
+                Exception last = null;
+                foreach (var url in new[]
+                {
+                    _settings.WikiSourceUrl,
+                    "https://cintser.github.io/HeyueGal.Toolbox/data/wiki-data.json",
+                    "https://heyue-org.github.io/web/WIKI-data.json"
+                })
+                {
+                    if (string.IsNullOrWhiteSpace(url)) continue;
+                    try
+                    {
+                        _wiki = await WikiService.SyncAsync(url, _settings.DataManifestUrl);
+                        return _wiki;
+                    }
+                    catch (Exception ex)
+                    {
+                        last = ex;
+                        Logger.Write("wiki.sync fail " + url + ": " + ex.Message);
+                    }
+                }
+                throw new Exception("同步 Wiki 失败：" + (last?.Message ?? "无可用数据源"));
             }
             case "update.check":
                 return await UpdateCheckAsync(false);
@@ -842,6 +988,137 @@ public partial class MainWindow : Window
             }
         }
         throw new Exception("未知操作：" + action);
+    }
+
+    private void StartRatingsBackgroundRefresh()
+    {
+        try
+        {
+            var meta = MetaStore.Load(AppPaths.RatingsMetaFile);
+            var due = TimeSpan.FromSeconds(5);
+            if (meta != null && DateTime.TryParse(meta.UpdatedAt, out var last))
+            {
+                var elapsed = DateTime.Now - last;
+                if (elapsed.TotalHours < 24) due = TimeSpan.FromHours(24) - elapsed;
+            }
+            if (due < TimeSpan.FromSeconds(3)) due = TimeSpan.FromSeconds(3);
+            _ratingsTimer = new System.Threading.Timer(_ => _ = RefreshRatingsAsync(true), null, due, TimeSpan.FromHours(24));
+            Logger.Write("ratings refresh scheduled, first in " + (int)due.TotalSeconds + "s");
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("ratings timer init fail: " + ex.Message);
+        }
+    }
+
+    private static string RatingKeyOf(JsonElement it)
+    {
+        var uid = it.TryGetProperty("uid", out var u) && u.ValueKind == JsonValueKind.String ? (u.GetString() ?? "").Trim() : "";
+        if (uid.Length > 0) return "uid:" + uid;
+        var name = it.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? (n.GetString() ?? "") : "";
+        var url = it.TryGetProperty("url", out var l) && l.ValueKind == JsonValueKind.String ? (l.GetString() ?? "") : "";
+        return "site:" + name + "_" + System.Text.RegularExpressions.Regex.Replace(url, @"\s+", "_");
+    }
+
+    /// <summary>后台评分刷新：读取缓存的导航数据生成全部评分键，分批实时拉取评分，写缓存并推送给界面。</summary>
+    private async Task RefreshRatingsAsync(bool pushEvent)
+    {
+        if (Interlocked.Exchange(ref _ratingsBusy, 1) == 1) return;
+        try
+        {
+            var navTxt = TryReadText(AppPaths.NavCacheFile);
+            if (string.IsNullOrEmpty(navTxt)) return;
+            var keys = new List<string>();
+            using (var doc = JsonDocument.Parse(navTxt))
+            {
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) return;
+                foreach (var cat in doc.RootElement.EnumerateObject())
+                {
+                    if (cat.Value.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var it in cat.Value.EnumerateArray())
+                    {
+                        if (it.ValueKind != JsonValueKind.Object) continue;
+                        var k = RatingKeyOf(it);
+                        if (!keys.Contains(k)) keys.Add(k);
+                    }
+                }
+            }
+            if (keys.Count == 0) return;
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
+            var merged = new System.Text.Json.Nodes.JsonObject();
+            for (var off = 0; off < keys.Count; off += 120)
+            {
+                var chunk = keys.GetRange(off, Math.Min(120, keys.Count - off));
+                var body = "{\"keys\":" + JsonSerializer.Serialize(chunk) + "}";
+                using var content = new StringContent(body, Encoding.UTF8, "application/json");
+                using var resp = await http.PostAsync(RatingApiUrl, content);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    Logger.Write("ratings refresh http " + (int)resp.StatusCode);
+                    return;
+                }
+                var txt = await resp.Content.ReadAsStringAsync();
+                using var d2 = JsonDocument.Parse(txt);
+                if (d2.RootElement.ValueKind != JsonValueKind.Object) continue;
+                foreach (var p in d2.RootElement.EnumerateObject())
+                    merged[p.Name] = System.Text.Json.Nodes.JsonNode.Parse(p.Value.GetRawText());
+            }
+            var now = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+            var payload = new System.Text.Json.Nodes.JsonObject { ["refreshedAt"] = now, ["ratings"] = merged };
+            File.WriteAllText(AppPaths.RatingsCacheFile, payload.ToJsonString(), Encoding.UTF8);
+            MetaStore.Save(AppPaths.RatingsMetaFile, new DataMeta { Version = now, UpdatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), Source = RatingApiUrl });
+            Logger.Write("ratings refreshed keys=" + keys.Count);
+            if (pushEvent) PostEvent("ratings", new { ratings = merged, refreshedAt = now });
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("ratings refresh fail: " + ex.Message);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _ratingsBusy, 0);
+        }
+    }
+
+    private static string TryReadText(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task<string> TryGetManifestVersionAsync(HttpClient http, string key)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_settings.DataManifestUrl)) return null;
+            var mf = await http.GetStringAsync(_settings.DataManifestUrl);
+            using var doc = JsonDocument.Parse(mf);
+            if (doc.RootElement.TryGetProperty("data", out var dd) &&
+                dd.TryGetProperty(key, out var node) &&
+                node.TryGetProperty("version", out var v))
+            {
+                return v.GetString() ?? "";
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("manifest version fail: " + ex.Message);
+        }
+        return null;
+    }
+
+    private static bool IsNewer(string latest, string current)
+    {
+        if (string.IsNullOrWhiteSpace(latest) || string.IsNullOrWhiteSpace(current)) return false;
+        if (Version.TryParse(latest, out var lv) && Version.TryParse(current, out var cv)) return lv > cv;
+        return string.CompareOrdinal(latest, current) > 0;
     }
 
     private async Task<string> AskPasswordAsync(string file, string layer)
