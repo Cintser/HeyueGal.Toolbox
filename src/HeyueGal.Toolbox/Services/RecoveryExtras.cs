@@ -159,7 +159,7 @@ public static class GpuBridge
         var hashcat = FindHashcat();
         if (string.IsNullOrEmpty(hashcat))
         {
-            res.Message = "未检测到 hashcat.exe（放入 程序目录\\tools\\hashcat.exe 或加入 PATH 后重试）";
+            res.Message = "未检测到 GPU 加速组件，已跳过 GPU 模式";
             return res;
         }
         if (string.IsNullOrEmpty(hashPath) || !File.Exists(hashPath))
@@ -167,7 +167,7 @@ public static class GpuBridge
             var auto = Rar5Hash.Extract(archivePath);
             if (string.IsNullOrEmpty(auto))
             {
-                res.Message = "未提供哈希文件，且无法从文件自动提取 RAR5 哈希（ZIP 请先用 zip2john 生成后选择）";
+                res.Message = "当前文件不支持 GPU 模式，请使用内置的字典 / 掩码 / 暴力模式";
                 return res;
             }
             hashPath = Path.Combine(Path.GetTempPath(), "heyue_rar5_" + Guid.NewGuid().ToString("N") + ".hash");
@@ -187,21 +187,21 @@ public static class GpuBridge
         }
         var outFile = Path.Combine(Path.GetTempPath(), "heyue_hashcat_" + Guid.NewGuid().ToString("N") + ".txt");
         var potFile = Path.Combine(Path.GetTempPath(), "heyue_hashcat_" + Guid.NewGuid().ToString("N") + ".pot");
-        var args = new StringBuilder();
-        args.Append($"-m {mode} \"{hashPath}\" ");
-        if (!string.IsNullOrEmpty(wordlistPath) && File.Exists(wordlistPath)) args.Append($"\"{wordlistPath}\" ");
-        else args.Append("-a 3 ?d?d?d?d?d?d ");
-        args.Append($"-o \"{outFile}\" --potfile-path \"{potFile}\" --force --quiet");
+        var hcArgs = new List<string> { "-m", mode, hashPath };
+        if (!string.IsNullOrEmpty(wordlistPath) && File.Exists(wordlistPath)) hcArgs.Add(wordlistPath);
+        else { hcArgs.Add("-a"); hcArgs.Add("3"); hcArgs.Add("?d?d?d?d?d?d"); }
+        hcArgs.AddRange(new[] { "-o", outFile, "--potfile-path", potFile, "--force", "--quiet" });
         progress?.Invoke(new RecoverProgress { Message = $"已启动 GPU 引擎 hashcat（-m {mode}）…" });
         try
         {
-            var psi = new ProcessStartInfo(hashcat, args.ToString())
+            var psi = new ProcessStartInfo(hashcat)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
+            foreach (var a in hcArgs) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi);
             if (p == null) { res.Message = "hashcat 启动失败"; return res; }
             while (!p.HasExited)
