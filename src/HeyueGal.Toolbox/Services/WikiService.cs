@@ -42,30 +42,41 @@ public static class WikiService
     public static async Task<WikiState> SyncAsync(string url, string manifestUrl = null)
     {
         var json = await Http.GetStringAsync(url);
+        return await SyncFromTextAsync(json, url, manifestUrl);
+    }
+
+    public static async Task<WikiState> SyncFromTextAsync(string json, string sourceUrl, string manifestUrl = null)
+    {
         if (!TryParse(json, out var state)) throw new InvalidDataException("数据不是有效的 Wiki 清单");
         File.WriteAllText(AppPaths.WikiCacheFile, json);
         state.SyncedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
         state.Version = await TryReadManifestVersionAsync(manifestUrl, "wiki") ?? "";
-        MetaStore.Save(AppPaths.WikiMetaFile, new DataMeta { Version = state.Version, UpdatedAt = state.SyncedAt, Source = url });
+        MetaStore.Save(AppPaths.WikiMetaFile, new DataMeta { Version = state.Version, UpdatedAt = state.SyncedAt, Source = sourceUrl });
         return state;
     }
 
     private static async Task<string> TryReadManifestVersionAsync(string manifestUrl, string key)
     {
-        if (string.IsNullOrWhiteSpace(manifestUrl)) return null;
-        try
+        var candidates = new List<string> { "https://cintser.github.io/HeyueGal.Toolbox/data/manifest.json" };
+        if (!string.IsNullOrWhiteSpace(manifestUrl)) candidates.Add(manifestUrl);
+        foreach (var u in candidates)
         {
-            var mf = await Http.GetStringAsync(manifestUrl);
-            using var doc = JsonDocument.Parse(mf);
-            if (doc.RootElement.TryGetProperty("data", out var data) &&
-                data.TryGetProperty(key, out var node) &&
-                node.TryGetProperty("version", out var v))
+            try
             {
-                return v.GetString() ?? "";
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                var mf = await Http.GetStringAsync(u, cts.Token);
+                using var doc = JsonDocument.Parse(mf);
+                if (doc.RootElement.TryGetProperty("data", out var data) &&
+                    data.TryGetProperty(key, out var node) &&
+                    node.TryGetProperty("version", out var v))
+                {
+                    return v.GetString() ?? "";
+                }
+                return null;
             }
-        }
-        catch
-        {
+            catch
+            {
+            }
         }
         return null;
     }
