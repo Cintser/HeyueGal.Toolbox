@@ -1,0 +1,3184 @@
+{
+  "acg-nav": [
+    {
+      "name": "绅士导航",
+      "url": "https://www.gal123.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0209",
+      "logo": ""
+    },
+    {
+      "name": "萌导航",
+      "url": "https://www.moe48.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0210",
+      "logo": ""
+    },
+    {
+      "name": "世遗铭",
+      "url": "https://41ming.com/",
+      "related": {},
+      "remark": "gal资源导航站",
+      "issue": "",
+      "uid": "0211",
+      "logo": ""
+    },
+    {
+      "name": "ACG茶",
+      "url": "https://acgcha.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0212",
+      "logo": ""
+    },
+    {
+      "name": "ACG喵导航",
+      "url": "https://www.miaoaaa.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0213",
+      "logo": ""
+    },
+    {
+      "name": "Steam上的中文Gal",
+      "url": "https://steamgalgame.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0214",
+      "logo": ""
+    },
+    {
+      "name": "GALNAVI",
+      "url": "https://galnavi.top/",
+      "related": {
+        "Github": "https://github.com/argb6/gal-navigation",
+        "B站": "https://space.bilibili.com/3744946343382123"
+      },
+      "community": {
+        "QQ群": "https://qm.qq.com/q/mYzxtmRVy8"
+      },
+      "remark": "专注于 ACG 二次元资源网站聚合与收录的纯净导航站点",
+      "tag": "",
+      "issue": "",
+      "uid": "0227",
+      "logo": "https://assets.galnavi.top/logo.png"
+    },
+    {
+      "name": "合月亭",
+      "url": "https://heyue-org.github.io/web/",
+      "related": {
+        "旧址": "https://sway.cloud.microsoft/A2Dx2rs9wRllxvv0",
+        "测试": "https://heyue-org.github.io/web/ContactDMCA.html"
+      },
+      "community": {
+        "交流群": "http://qm.qq.com/cgi-bin/qm/qr?_wv=1027&k=wWZqzX8EPYK_BG1KVvuLzzrG9SvFhwz5&authKey=JroR1GKyTQL79NyndpCaO3Hb%2BUxRf9Q6ZSK9vM6vgRcH%2FiVGG0%2FudkPwx8MU1we0&noverify=0&group_code=853996356"
+      },
+      "remark": "二次元萌新资源导航站",
+      "tag": "",
+      "issue": "",
+      "uid": "0082",
+      "logo": "assets/css/images/biglogo.png"
+    }
+  ],
+  "anime": [
+    {
+      "name": "Anime字幕论坛",
+      "url": "https://bbs.acgrip.com/",
+      "related": {},
+      "remark": "字幕下载",
+      "issue": "",
+      "uid": "0092",
+      "logo": ""
+    },
+    {
+      "name": "第一動漫",
+      "url": "https://d1-dm.online/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0093",
+      "logo": ""
+    },
+    {
+      "name": "ACG.RIP",
+      "url": "https://acg.rip/",
+      "related": {},
+      "remark": "",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0083",
+      "logo": ""
+    },
+    {
+      "name": "Animesharing",
+      "url": "http://www.anime-sharing.com/",
+      "related": {},
+      "remark": "外国大型ACG论坛，有中文区",
+      "tag": "需翻墙|BT",
+      "issue": "资源盘可能付费 资源安全性较低",
+      "uid": "0095",
+      "logo": ""
+    },
+    {
+      "name": "Animoe",
+      "url": "https://animoe.org/",
+      "related": {},
+      "remark": "",
+      "tag": "在线",
+      "issue": "",
+      "uid": "0096",
+      "logo": ""
+    },
+    {
+      "name": "girigirilove",
+      "url": "https://girigirilove.top/",
+      "related": {},
+      "community": {
+        "Telegram": "https://t.me/+z_bwv8ytyb5iNjM1"
+      },
+      "remark": "",
+      "tag": "在线",
+      "issue": "",
+      "uid": "0097",
+      "logo": ""
+    },
+    {
+      "name": "蜜柑计划",
+      "url": "https://mikanani.me/",
+      "related": {},
+      "remark": "",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0098",
+      "logo": ""
+    },
+    {
+      "name": "MioBT",
+      "url": "http://miobt.com/",
+      "related": {},
+      "remark": "",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0099",
+      "logo": ""
+    },
+    {
+      "name": "MuteFun",
+      "url": "https://www.mute01.com/",
+      "related": {},
+      "remark": "画质不佳",
+      "tag": "在线",
+      "issue": "",
+      "uid": "0100",
+      "logo": ""
+    },
+    {
+      "name": "mx动漫",
+      "url": "https://www.mxfuns.com/",
+      "related": {
+        "fb.omoo.tv": "https://fb.omoo.tv/"
+      },
+      "remark": "",
+      "tag": "在线",
+      "issue": "",
+      "uid": "0101",
+      "logo": ""
+    },
+    {
+      "name": "omofan动漫视频网",
+      "url": "https://www.omofun2.xyz/",
+      "related": {},
+      "remark": "动漫、里番",
+      "issue": "",
+      "uid": "0102",
+      "logo": ""
+    },
+    {
+      "name": "OMOO.TV",
+      "url": "https://fb.omoo.tv/",
+      "related": {},
+      "remark": "",
+      "tag": "在线",
+      "issue": "",
+      "uid": "0103",
+      "logo": ""
+    },
+    {
+      "name": "爱恋动漫",
+      "url": "http://www.kisssub.org/",
+      "related": {},
+      "remark": "",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0104",
+      "logo": ""
+    },
+    {
+      "name": "巴哈姆特動畫瘋",
+      "url": "https://ani.gamer.com.tw/",
+      "related": {},
+      "remark": "限地区",
+      "tag": "在线",
+      "issue": "",
+      "uid": "0105",
+      "logo": ""
+    },
+    {
+      "name": "次元城动漫",
+      "url": "https://www.cycani.org/",
+      "related": {},
+      "remark": "",
+      "tag": "在线",
+      "issue": "",
+      "uid": "0106",
+      "logo": ""
+    },
+    {
+      "name": "動漫花園",
+      "url": "http://share.dmhy.org/",
+      "related": {},
+      "remark": "",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0107",
+      "logo": ""
+    },
+    {
+      "name": "番薯动漫",
+      "url": "https://www.fsdm02.com/",
+      "related": {
+        "fsdm.top": "https://fsdm.top/"
+      },
+      "remark": "",
+      "issue": "",
+      "uid": "0108",
+      "logo": ""
+    },
+    {
+      "name": "饭团动漫",
+      "url": "https://fantuantv.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0109",
+      "logo": ""
+    },
+    {
+      "name": "菲特动漫",
+      "url": "https://fitacg.com/",
+      "related": {},
+      "remark": "可以看涩图",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0110",
+      "logo": ""
+    },
+    {
+      "name": "漫猫动漫",
+      "url": "http://comicat.org/",
+      "related": {},
+      "remark": "",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0111",
+      "logo": ""
+    },
+    {
+      "name": "喵",
+      "url": "https://nyaa.si/",
+      "related": {},
+      "remark": "",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0112",
+      "logo": ""
+    },
+    {
+      "name": "末日動漫資源庫",
+      "url": "https://share.acgnx.se/",
+      "related": {},
+      "remark": "音乐 游戏 动漫",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0113",
+      "logo": ""
+    },
+    {
+      "name": "佩可爱动漫",
+      "url": "https://ani.pekolove.net/",
+      "related": {
+        "peko.love": "https://peko.love/"
+      },
+      "community": {
+        "Telegram": "https://t.me/pekolovegroup"
+      },
+      "remark": "",
+      "tag": "在线",
+      "issue": "",
+      "uid": "0114",
+      "logo": ""
+    },
+    {
+      "name": "柒番",
+      "url": "https://www.kisssub.org/",
+      "related": {},
+      "remark": "",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0115",
+      "logo": ""
+    },
+    {
+      "name": "射手网（伪）",
+      "url": "https://assrt.net/",
+      "related": {},
+      "remark": "字幕下载",
+      "issue": "",
+      "uid": "0116",
+      "logo": ""
+    },
+    {
+      "name": "伊莉討論區",
+      "url": "https://www54.eyny.com/",
+      "related": {},
+      "remark": "老资源多、界面依托",
+      "issue": "",
+      "uid": "0117",
+      "logo": ""
+    },
+    {
+      "name": "cialloTV",
+      "url": "https://ciallotv.com/index.php/vod/type/id/4.html",
+      "related": {
+        "769000.xyz": "https://769000.xyz/"
+      },
+      "community": {
+        "Discord": "https://discord.com/invite/kBS4ySNZu5"
+      },
+      "remark": "",
+      "issue": "",
+      "uid": "0118",
+      "logo": ""
+    }
+  ],
+  "comic_illustration": [
+    {
+      "name": "南+ South Plus",
+      "url": "https://www.south-plus.net/",
+      "related": {},
+      "remark": "论坛",
+      "tag": "需翻墙|需登录",
+      "issue": "",
+      "uid": "0119",
+      "logo": ""
+    },
+    {
+      "name": "pixiv",
+      "url": "https://www.pixiv.net/",
+      "related": {},
+      "remark": "无需多盐",
+      "issue": "",
+      "uid": "0120",
+      "logo": ""
+    },
+    {
+      "name": "漫画柜",
+      "url": "https://www.manhuagui.com/",
+      "related": {},
+      "remark": "",
+      "tag": "在线",
+      "issue": "",
+      "uid": "0121",
+      "logo": ""
+    },
+    {
+      "name": "拷貝漫畫",
+      "url": "https://www.mangacopy.com/",
+      "related": {
+        "copy3000.com": "https://www.copy3000.com/"
+      },
+      "remark": "",
+      "tag": "在线",
+      "issue": "",
+      "uid": "0122",
+      "logo": ""
+    },
+    {
+      "name": "Komiic漫畫",
+      "url": "https://komiic.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0123",
+      "logo": ""
+    },
+    {
+      "name": "SIMPLY HENTAI",
+      "url": "https://www.simply-hentai.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0124",
+      "logo": ""
+    },
+    {
+      "name": "哔咔官网",
+      "url": "https://www.picacomic.com/",
+      "related": {},
+      "remark": "18+",
+      "issue": "",
+      "uid": "0125",
+      "logo": ""
+    },
+    {
+      "name": "HO5H0(稳定性存疑)",
+      "url": "https://www.ho5ho.com",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0126",
+      "logo": ""
+    },
+    {
+      "name": "包子漫画",
+      "url": "https://cn.baozimhcn.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0127",
+      "logo": ""
+    },
+    {
+      "name": "禁漫天堂发布页",
+      "url": "https://jmcomictwo.org/",
+      "related": {},
+      "remark": "18+",
+      "issue": "",
+      "uid": "0128",
+      "logo": ""
+    },
+    {
+      "name": "E站相关",
+      "url": "https://sway.cloud.microsoft/rObsAsBcZQAaqjQQ?ref=Link",
+      "related": {},
+      "remark": "18+",
+      "issue": "",
+      "uid": "0129",
+      "logo": ""
+    },
+    {
+      "name": "H萌漫画",
+      "url": "https://comic.hmgal.com/",
+      "related": {
+        "769000.xyz": "https://769000.xyz/"
+      },
+      "community": {
+        "Discord": "https://discord.com/invite/kBS4ySNZu5"
+      },
+      "remark": "",
+      "issue": "",
+      "uid": "0130",
+      "logo": ""
+    },
+    {
+      "name": "konachan r18动漫壁纸",
+      "url": "https://konachan.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0131",
+      "logo": ""
+    },
+    {
+      "name": "秋叶原博客",
+      "url": "http://blog.livedoor.jp/geek/",
+      "related": {},
+      "remark": "漫画类资讯/秋叶原资讯",
+      "issue": "",
+      "uid": "0132",
+      "logo": ""
+    }
+  ],
+  "gal-info": [
+    {
+      "name": "げっちゅ屋",
+      "url": "http://www.getchu.com/",
+      "related": {
+        "dl.getchu.com": "http://dl.getchu.com/"
+      },
+      "remark": "日文/黄油售卖/情报",
+      "issue": "",
+      "uid": "0068",
+      "logo": ""
+    },
+    {
+      "name": "2DFan",
+      "url": "https://www.2dfan.com/",
+      "related": {},
+      "remark": "新作资讯/下载 论坛",
+      "issue": "",
+      "uid": "0003",
+      "logo": "",
+      "tag": "需翻墙|积分制"
+    },
+    {
+      "name": "bangumi",
+      "url": "http://bangumi.tv/game",
+      "related": {},
+      "remark": "中文/黄油情报/交流",
+      "issue": "",
+      "uid": "0070",
+      "logo": ""
+    },
+    {
+      "name": "巴哈姆特",
+      "url": "https://www.gamer.com.tw/",
+      "related": {},
+      "remark": "繁中、内容比较杂不统一",
+      "issue": "",
+      "uid": "0071",
+      "logo": ""
+    },
+    {
+      "name": "DL",
+      "url": "http://www.dlsite.com/pro/",
+      "related": {},
+      "remark": "黄油售卖/情报",
+      "issue": "",
+      "uid": "0072",
+      "logo": ""
+    },
+    {
+      "name": "Fanza game",
+      "url": "http://dlsoft.dmm.co.jp/",
+      "related": {},
+      "remark": "日文/黄油售卖/情报",
+      "issue": "",
+      "uid": "0073",
+      "logo": ""
+    },
+    {
+      "name": "Gyutto",
+      "url": "http://gyutto.com/",
+      "related": {},
+      "remark": "日文/黄油售卖/情报",
+      "issue": "",
+      "uid": "0074",
+      "logo": ""
+    },
+    {
+      "name": "Melonbooks（蜜瓜书店）",
+      "url": "http://www.melonbooks.com/index.php?main_page=index&category=0",
+      "related": {},
+      "remark": "日文/黄油售卖/情报",
+      "issue": "",
+      "uid": "0075",
+      "logo": ""
+    },
+    {
+      "name": "DiGiket / デジケット",
+      "url": "http://www.digiket.com/game/",
+      "related": {},
+      "remark": "日文/黄油售卖/情报",
+      "issue": "",
+      "uid": "0076",
+      "logo": ""
+    },
+    {
+      "name": "Holyseal ～聖封～",
+      "url": "http://holyseal.net/",
+      "related": {},
+      "remark": "日文/黄油攻略/补丁/情报",
+      "issue": "",
+      "uid": "0077",
+      "logo": ""
+    },
+    {
+      "name": "moeyo.com",
+      "url": "http://www.moeyo.com/",
+      "related": {},
+      "remark": "日文/手办周边情报",
+      "issue": "",
+      "uid": "0078",
+      "logo": ""
+    },
+    {
+      "name": "NTR BLOG",
+      "url": "http://ntrblog.com/",
+      "related": {},
+      "remark": "各种ntr作品情报",
+      "issue": "经过群友1:1投票结果选择保留",
+      "uid": "0079",
+      "logo": ""
+    },
+    {
+      "name": "アキバホビ一/AKIBA-HOBBY",
+      "url": "http://akibahobby.net/%20%20（日文/手办周边情报）",
+      "related": {},
+      "remark": "东方/原神等二游周边贩售",
+      "issue": "",
+      "uid": "0080",
+      "logo": ""
+    },
+    {
+      "name": "Akiba☆Sofmap",
+      "url": "https://a.sofmap.com/",
+      "related": {},
+      "remark": "日文/各种周边的售卖/情报",
+      "issue": "",
+      "uid": "0081",
+      "logo": ""
+    }
+  ],
+  "gal": [
+    {
+      "name": "05的资源小站",
+      "url": "https://05fx.022016.xyz/",
+      "related": {
+        "05fx.pages.dev": "https://05fx.pages.dev/",
+        "GitHub": "https://github.com/butter255"
+      },
+      "remark": "挂载OneDrive",
+      "issue": "",
+      "uid": "0001",
+      "logo": "https://s1.ax1x.com/2023/04/07/ppTiFpQ.png"
+    },
+    {
+      "name": "0721Galgame",
+      "url": "https://nn0721.icu/",
+      "related": {},
+      "remark": "库存不多",
+      "issue": "",
+      "uid": "0058",
+      "logo": ""
+    },
+    {
+      "name": "2DFan",
+      "url": "https://www.2dfan.com/",
+      "related": {},
+      "remark": "新作资讯/下载 论坛",
+      "tag": "需翻墙|积分制",
+      "issue": "",
+      "uid": "0003",
+      "logo": ""
+    },
+    {
+      "name": "ACG游戏",
+      "url": "https://acggw.me/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0004",
+      "logo": ""
+    },
+    {
+      "name": "EROLABS工口实验室",
+      "url": "https://galgame.ero-labs.tech/",
+      "related": {},
+      "remark": "知名台湾游戏工作室官网",
+      "issue": "",
+      "uid": "0005",
+      "logo": ""
+    },
+    {
+      "name": "GalgameBox",
+      "url": "https://galgamebox.com/",
+      "related": {},
+      "remark": "",
+      "tag": "需登录",
+      "issue": "",
+      "uid": "0006",
+      "logo": ""
+    },
+    {
+      "name": "Galgamex",
+      "url": "https://www.galgamex.net/",
+      "related": {},
+      "remark": "",
+      "tag": "需开启NSFW",
+      "issue": "",
+      "uid": "0007",
+      "logo": ""
+    },
+    {
+      "name": "Gal领域",
+      "url": "https://galgame.zone/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0008",
+      "logo": ""
+    },
+    {
+      "name": "Koyso",
+      "url": "https://koyso.to/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0009",
+      "logo": ""
+    },
+    {
+      "name": "LyCorisGal",
+      "url": "https://www.lycorisgal.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0010",
+      "logo": ""
+    },
+    {
+      "name": "NekoGAL",
+      "url": "https://www.nekogal.com/",
+      "related": {},
+      "remark": "",
+      "tag": "需登录|需回复",
+      "issue": "",
+      "uid": "0011",
+      "logo": ""
+    },
+    {
+      "name": "nutaku",
+      "url": "https://www.nutaku.net/home/",
+      "related": {},
+      "remark": "国外在线黄油",
+      "tag": "需翻墙",
+      "issue": "",
+      "uid": "0012",
+      "logo": ""
+    },
+    {
+      "name": "Nysoure",
+      "url": "https://res.nyne.dev/",
+      "related": {},
+      "remark": "",
+      "tag": "需翻墙",
+      "issue": "",
+      "uid": "0013",
+      "logo": ""
+    },
+    {
+      "name": "Otomi Games",
+      "url": "https://otomi-games.com/",
+      "related": {},
+      "remark": "",
+      "tag": "需翻墙",
+      "issue": "",
+      "uid": "0014",
+      "logo": ""
+    },
+    {
+      "name": "Sharotto 喵源领域",
+      "url": "https://www.sharotto.com/",
+      "related": {},
+      "remark": "GALwiki 下载 每日限次",
+      "tag": "需登录",
+      "issue": "",
+      "uid": "0015",
+      "logo": ""
+    },
+    {
+      "name": "Shionlib 书音的图书馆",
+      "url": "https://shionlib.com/",
+      "related": {
+        "GitHub": "https://github.com/Ringyuki/shionlib"
+      },
+      "remark": "",
+      "issue": "",
+      "uid": "0016",
+      "logo": ""
+    },
+    {
+      "name": "Singureo",
+      "url": "https://www.singureo.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0017",
+      "logo": ""
+    },
+    {
+      "name": "TouchGal",
+      "url": "https://www.touchgal.ink/",
+      "related": {
+        "s.miku.cyou": "https://s.miku.cyou/2"
+      },
+      "remark": "",
+      "tag": "需登录|需开启NSFW",
+      "issue": "",
+      "uid": "0018",
+      "logo": ""
+    },
+    {
+      "name": "YAAS",
+      "url": "https://alist-public.imoutoheaven.org/",
+      "related": {},
+      "remark": "批量下载专用",
+      "issue": "",
+      "uid": "0019",
+      "logo": ""
+    },
+    {
+      "name": "沧水的网盘",
+      "url": "https://pan.cangshui.net/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0020",
+      "logo": ""
+    },
+    {
+      "name": "初音的青葱",
+      "url": "https://www.fufugal.com/",
+      "related": {},
+      "remark": "含网盘",
+      "issue": "登录系统故障",
+      "uid": "0021",
+      "logo": ""
+    },
+    {
+      "name": "达のgalgame资源站",
+      "url": "https://file.bakadax.top/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0022",
+      "logo": ""
+    },
+    {
+      "name": "稻荷",
+      "url": "https://inarigal.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0023",
+      "logo": ""
+    },
+    {
+      "name": "二次元天空",
+      "url": "https://yuanzkong.github.io/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0024",
+      "logo": ""
+    },
+    {
+      "name": "绯月ScarletMoon",
+      "url": "https://bbs.kfmax.com/",
+      "related": {},
+      "remark": "",
+      "tag": "需翻墙|需登录",
+      "issue": "",
+      "uid": "0025",
+      "logo": ""
+    },
+    {
+      "name": "宮代千紗",
+      "url": "https://gdqs.org/",
+      "related": {},
+      "remark": "",
+      "tag": "需登录",
+      "issue": "",
+      "uid": "0026",
+      "logo": ""
+    },
+    {
+      "name": "玖黎ACG",
+      "url": "https://jiuliacg.com/",
+      "related": {},
+      "remark": "",
+      "tag": "需登录|需回复",
+      "issue": "",
+      "uid": "0027",
+      "logo": ""
+    },
+    {
+      "name": "鲲Galgame",
+      "url": "https://www.kungal.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0028",
+      "logo": ""
+    },
+    {
+      "name": "莉斯坦ACG",
+      "url": "https://www.singureo.com/",
+      "related": {},
+      "remark": "配有详全的教程和工具和车万专区",
+      "issue": "",
+      "uid": "0029",
+      "logo": ""
+    },
+    {
+      "name": "量子ACG",
+      "url": "https://lzacg.cc/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0030",
+      "logo": ""
+    },
+    {
+      "name": "猫猫网盘",
+      "url": "https://catcat.cloud/",
+      "related": {},
+      "remark": "游戏较少，漫画多但是有性能问题",
+      "issue": "性能依托",
+      "uid": "0031",
+      "logo": ""
+    },
+    {
+      "name": "喵普拉斯",
+      "url": "https://www.neko-plus.net/forums/10",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0032",
+      "logo": ""
+    },
+    {
+      "name": "绮梦ACG",
+      "url": "https://game.acgs.one/",
+      "related": {},
+      "remark": "",
+      "issue": "直链暂时无法使用",
+      "uid": "0033",
+      "logo": ""
+    },
+    {
+      "name": "绅仕天堂",
+      "url": "https://www.chgal.com/",
+      "related": {
+        "gogalgame.com": "https://www.gogalgame.com/"
+      },
+      "remark": "",
+      "issue": "数据库异常",
+      "uid": "0035",
+      "logo": ""
+    },
+    {
+      "name": "\t真红小站",
+      "url": "https://www.shinnku.com/",
+      "related": {
+        "其他链接": "https://shinnku.com/"
+      },
+      "remark": "曾经疑似叫“失落小站”",
+      "tag": "需翻墙",
+      "issue": "",
+      "uid": "0036",
+      "logo": ""
+    },
+    {
+      "name": "天炎境",
+      "url": "https://theskyflame.pages.dev/",
+      "related": {},
+      "remark": "停更",
+      "issue": "",
+      "uid": "0037",
+      "logo": ""
+    },
+    {
+      "name": "小鳥遊暁の会员制餐厅",
+      "url": "https://t-satoru.top/",
+      "related": {},
+      "remark": "仅移动端资源",
+      "issue": "",
+      "uid": "0038",
+      "logo": ""
+    },
+    {
+      "name": "萤之光",
+      "url": "https://yinghu.netlify.app/",
+      "related": {
+        "galgame.i2p": "http://galgame.i2p/"
+      },
+      "remark": "归档已停产/分发的独立游戏",
+      "issue": "",
+      "uid": "0039",
+      "logo": ""
+    },
+    {
+      "name": "月谣",
+      "url": "https://www.sayafx.top/",
+      "related": {
+        "GitHub": "https://github.com/Moonpsalms-org"
+      },
+      "remark": "网盘分流+自建存储",
+      "issue": "",
+      "uid": "0040",
+      "logo": ""
+    },
+    {
+      "name": "宅方社",
+      "url": "https://www.zfsya.com/game",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0041",
+      "logo": ""
+    },
+    {
+      "name": "梓澪の妙妙屋",
+      "url": "https://zi6.cc/",
+      "related": {
+        "旧址": "http://zi0.cc/"
+      },
+      "remark": "",
+      "tag": "",
+      "issue": "",
+      "uid": "0042",
+      "logo": ""
+    },
+    {
+      "name": "ACGMOMO",
+      "url": "https://acgmomo.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0043",
+      "logo": ""
+    },
+    {
+      "name": "青桔网",
+      "url": "https://www.qingju.org/",
+      "related": {
+        "相关站": "https://x.qingju.org/zh-CN"
+      },
+      "remark": "网盘",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0044",
+      "logo": ""
+    },
+    {
+      "name": "芯幻次元",
+      "url": "https://acg.la/",
+      "related": {},
+      "community": {
+        "Telegram": "https://t.me/xhacg_chat"
+      },
+      "remark": "",
+      "tag": "积分制",
+      "issue": "",
+      "uid": "0045",
+      "logo": ""
+    },
+    {
+      "name": "Hentai-Share",
+      "url": "http://hentai-share.com/",
+      "related": {},
+      "remark": "国外网盘 漫画 游戏 动画",
+      "issue": "",
+      "uid": "0046",
+      "logo": ""
+    },
+    {
+      "name": "H萌Galgame",
+      "url": "https://hmgal.com/",
+      "related": {
+        "769000.xyz": "https://769000.xyz/"
+      },
+      "community": {
+        "Discord": "https://discord.com/invite/kBS4ySNZu5"
+      },
+      "remark": "",
+      "issue": "",
+      "uid": "0047",
+      "logo": ""
+    },
+    {
+      "name": "pinnpinn",
+      "url": "http://www.pinnpinn.com/",
+      "related": {},
+      "remark": "类似2dh",
+      "issue": "",
+      "uid": "0048",
+      "logo": ""
+    },
+    {
+      "name": "MikuGame",
+      "url": "https://mikugame.icu/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0049",
+      "logo": ""
+    },
+    {
+      "name": "ACG港湾",
+      "url": "https://www.acggw.one/",
+      "related": {},
+      "remark": "UI舒适简洁",
+      "issue": "",
+      "uid": "0050",
+      "logo": ""
+    },
+    {
+      "name": "天游二次元",
+      "url": "https://cn.tiangal.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0051",
+      "logo": ""
+    },
+    {
+      "name": "灵梦御所",
+      "url": "https://blog.reimu.net/",
+      "related": {},
+      "remark": "需要老手带",
+      "issue": "",
+      "uid": "0052",
+      "logo": ""
+    },
+    {
+      "name": "四叶草与雏菊的GAL小站",
+      "url": "https://g.杏铃.top/",
+      "related": {},
+      "remark": "",
+      "tag": "需登录|需回复",
+      "issue": "",
+      "uid": "0053",
+      "logo": ""
+    },
+    {
+      "name": "紫缘社",
+      "url": "https://galzy.moe/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0057",
+      "logo": ""
+    },
+    {
+      "name": "追寻繁星的少年（百度贴吧）",
+      "url": "https://tieba.baidu.com/f?ie=utf-8&kw=追寻繁星的少年",
+      "related": {},
+      "remark": "最神同时最麻烦的",
+      "issue": "",
+      "uid": "0059",
+      "logo": ""
+    },
+    {
+      "name": "ACG嘤嘤怪",
+      "url": "https://acgyyg.ru/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0060",
+      "logo": ""
+    },
+    {
+      "name": "添火acg",
+      "url": "https://game.likegamex.top/",
+      "related": {
+        "已废弃": "https://peach.sslswwdx.top/"
+      },
+      "community": {
+        "TG": "https://t.me/+HVUEdwPa8ng1ZWM0"
+      },
+      "remark": "曾用名：桃花源",
+      "tag": "",
+      "issue": "",
+      "uid": "0061",
+      "logo": ""
+    },
+    {
+      "name": "芯幻",
+      "url": "https://xhcyra.com/",
+      "related": {},
+      "remark": "",
+      "tag": "需注册",
+      "issue": "",
+      "uid": "0062",
+      "logo": ""
+    },
+    {
+      "name": "维咔VikACG",
+      "url": "https://www.vikacg.com/post",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0064",
+      "logo": ""
+    },
+    {
+      "name": "IGG GAMES",
+      "url": "http://igg-games.com/list-game.html",
+      "related": {},
+      "remark": "英文 游戏",
+      "tag": "BT",
+      "issue": "性能依托",
+      "uid": "0065",
+      "logo": ""
+    },
+    {
+      "name": "GGBases",
+      "url": "https://www.ggbases.com/",
+      "related": {},
+      "remark": "h游 磁链为主",
+      "tag": "需翻墙",
+      "issue": "",
+      "uid": "0066",
+      "logo": ""
+    },
+    {
+      "name": "ACG游戏姬",
+      "url": "https://acgyxjvip.com/",
+      "related": {
+        "acgyxj.vip": "https://acgyxj.vip/"
+      },
+      "community": {
+        "Telegram": "https://t.me/acgyxj"
+      },
+      "remark": "",
+      "issue": "",
+      "uid": "0067",
+      "logo": ""
+    }
+  ],
+  "hub": [
+    {
+      "name": "次元茶馆（主站）",
+      "url": "https://www.cycg.xyz/",
+      "related": {
+        "{\"网盘\":\"\thttps:": "{\"网盘\":\"\thttps://pan.cycg.xyz/\"}"
+      },
+      "remark": "",
+      "tag": "需登录|需回复",
+      "issue": "",
+      "uid": "0143",
+      "logo": ""
+    },
+    {
+      "name": "猫猫网盘",
+      "url": "https://catcat.cloud/",
+      "related": {},
+      "remark": "游戏较少，漫画多但是有性能问题",
+      "issue": "性能依托",
+      "uid": "0031",
+      "logo": ""
+    },
+    {
+      "name": "KDays",
+      "url": "https://bbs2.kdays.net/",
+      "related": {},
+      "remark": "老牌综合资源论坛",
+      "issue": "",
+      "uid": "0145",
+      "logo": ""
+    },
+    {
+      "name": "Animesharing",
+      "url": "http://www.anime-sharing.com/",
+      "related": {},
+      "remark": "外国大型ACG论坛，有中文区",
+      "tag": "需翻墙|BT",
+      "issue": "资源盘可能付费 资源安全性较低",
+      "uid": "0095",
+      "logo": ""
+    },
+    {
+      "name": "ACG愿望",
+      "url": "https://acgyw.xyz/",
+      "related": {},
+      "remark": "假邮箱注册即可",
+      "issue": "",
+      "uid": "0147",
+      "logo": ""
+    },
+    {
+      "name": "hentai4daily",
+      "url": "https://hentai4daily.com/",
+      "related": {},
+      "remark": "黄油 动画 同人音声 3D动画",
+      "issue": "",
+      "uid": "0086",
+      "logo": ""
+    },
+    {
+      "name": "花火学园",
+      "url": "https://www.say-huahuo.com/forum.php",
+      "related": {
+        "sayhanabi.net": "https://www.sayhanabi.net/"
+      },
+      "community": {
+        "Telegram": "https://t.me/sayhanabi"
+      },
+      "remark": "老牌ACG资源论坛 答题注册",
+      "issue": "",
+      "uid": "0149",
+      "logo": ""
+    },
+    {
+      "name": "東京図書館",
+      "url": "https://www.tokyotosho.info/",
+      "related": {},
+      "remark": "动漫、漫画、音声、游戏",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0150",
+      "logo": ""
+    },
+    {
+      "name": "紳士の庭",
+      "url": "https://lzone.moe/Home/About",
+      "related": {
+        "gmgard.com": "https://gmgard.com/"
+      },
+      "remark": "动画 游戏 漫画 音乐 插画",
+      "issue": "",
+      "uid": "0151",
+      "logo": ""
+    },
+    {
+      "name": "次元狗动漫",
+      "url": "https://www.acgndog.com/category/game/lvg",
+      "related": {},
+      "remark": "插画 游戏 动漫",
+      "issue": "",
+      "uid": "0152",
+      "logo": ""
+    },
+    {
+      "name": "南+ South Plus",
+      "url": "https://www.south-plus.net/",
+      "related": {},
+      "remark": "论坛",
+      "tag": "需翻墙|需登录",
+      "issue": "",
+      "uid": "0119",
+      "logo": ""
+    },
+    {
+      "name": "咪咔",
+      "url": "https://www.mikiacg.com/",
+      "related": {},
+      "remark": "gal、图片、MMD",
+      "issue": "",
+      "uid": "0154",
+      "logo": ""
+    },
+    {
+      "name": "Nico  hentai",
+      "url": "https://www.freeacg3.org/",
+      "related": {},
+      "remark": "音声/动漫",
+      "issue": "",
+      "uid": "0155",
+      "logo": ""
+    },
+    {
+      "name": "爱之列车",
+      "url": "https://iacg.love/",
+      "related": {},
+      "remark": "游戏/H漫/H动画/音声",
+      "issue": "",
+      "uid": "0156",
+      "logo": ""
+    },
+    {
+      "name": "Animex动漫社",
+      "url": "https://www.animetox.com/",
+      "related": {},
+      "remark": "番剧小说漫画 需关注微信公众号",
+      "issue": "",
+      "uid": "0157",
+      "logo": ""
+    },
+    {
+      "name": "天使动漫",
+      "url": "https://www.tsdm39.com/forum.php",
+      "related": {},
+      "remark": "资源庞大、数据混杂，个人推荐用来下载音乐",
+      "issue": "",
+      "uid": "0087",
+      "logo": ""
+    },
+    {
+      "name": "绅士仓库",
+      "url": "https://cangku.moe/",
+      "related": {
+        "X": "https://x.com/cangku_official"
+      },
+      "remark": "游戏/音乐",
+      "issue": "暂时关闭注册通道",
+      "uid": "0161",
+      "logo": ""
+    },
+    {
+      "name": "GALBase",
+      "url": "https://galbase.top/",
+      "related": {
+        "home.galbase.top": "https://home.galbase.top/"
+      },
+      "remark": "",
+      "issue": "",
+      "uid": "0162",
+      "logo": ""
+    },
+    {
+      "name": "H萌",
+      "url": "https://769000.xyz/",
+      "related": {},
+      "community": {
+        "Discord": "https://discord.com/invite/kBS4ySNZu5"
+      },
+      "remark": "游戏/漫画/番剧",
+      "issue": "",
+      "uid": "0163",
+      "logo": ""
+    },
+    {
+      "name": "次元w",
+      "url": "https://acgnw.top/",
+      "related": {},
+      "remark": "",
+      "tag": "需登录",
+      "issue": "",
+      "uid": "0164",
+      "logo": ""
+    },
+    {
+      "name": "初音社",
+      "url": "https://www.mikuclub.cc/",
+      "related": {
+        "mikuclub.org": "https://www.mikuclub.org/",
+        "mikuclub.xyz": "https://www.mikuclub.xyz/?ivk_sa=1024320u"
+      },
+      "remark": "",
+      "tag": "需登录",
+      "issue": "",
+      "uid": "0165",
+      "logo": ""
+    },
+    {
+      "name": "Hentai-Share",
+      "url": "http://hentai-share.com/",
+      "related": {},
+      "remark": "国外网盘 漫画 游戏 动画",
+      "issue": "",
+      "uid": "0046",
+      "logo": ""
+    },
+    {
+      "name": "ACGBUSTER",
+      "url": "https://acgcbk.vip/",
+      "related": {
+        "acgcbk11.com": "https://acgcbk11.com/"
+      },
+      "remark": "游戏 番剧 原站2020年人间蒸发了，这是后人仿建的",
+      "issue": "雷霆广告",
+      "uid": "0167",
+      "logo": ""
+    },
+    {
+      "name": "幻萌之乡",
+      "url": "https://www.mhh1.com/",
+      "related": {
+        "hmoe.top": "https://hmoe.top/"
+      },
+      "community": {
+        "Telegram": "https://t.me/hmoegroup"
+      },
+      "remark": "新番 游戏 插画 轻小说 音乐 音声",
+      "issue": "",
+      "uid": "0168",
+      "logo": ""
+    },
+    {
+      "name": "F95zone",
+      "url": "https://f95zone.to/",
+      "related": {},
+      "remark": "赞助资源流出平台（如fanbox、Patreon）",
+      "issue": "来晚了可能被DMCA",
+      "uid": "0170",
+      "logo": ""
+    },
+    {
+      "name": "琉璃神社",
+      "url": "https://www.hacg.me/",
+      "related": {},
+      "remark": "漫画 动画 游戏 音声 轻小说",
+      "issue": "",
+      "uid": "0171",
+      "logo": ""
+    },
+    {
+      "name": "旋风分享站",
+      "url": "https://share.xfsub.org/",
+      "related": {},
+      "remark": "动漫 音乐 漫画 GAL",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0172",
+      "logo": ""
+    },
+    {
+      "name": "末日動漫資源庫",
+      "url": "https://share.acgnx.se/",
+      "related": {},
+      "remark": "音乐 游戏 动漫",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0113",
+      "logo": ""
+    },
+    {
+      "name": "とある种子の发布系统",
+      "url": "https://bt.orzx.im/list.php?BoardID=5",
+      "related": {},
+      "remark": "游戏 漫画 轻小说 动漫",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0174",
+      "logo": ""
+    },
+    {
+      "name": "2DJGAME",
+      "url": "https://bbs4.2djgame.net/",
+      "related": {},
+      "remark": "老牌ACG论坛漫画 游戏",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0175",
+      "logo": ""
+    },
+    {
+      "name": "ACFAN",
+      "url": "https://acfan.com",
+      "related": {},
+      "community": {
+        "TG": "https://t.me/acfantv",
+        "Discord": "114514",
+        "X": "https://x.com/thatasep"
+      },
+      "remark": "",
+      "issue": "",
+      "uid": "0243",
+      "logo": "https://acf.ccsnak4i.work/logo.png"
+    }
+  ],
+  "ln": [
+    {
+      "name": "轻之文库",
+      "url": "https://www.linovel.net/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0133",
+      "logo": ""
+    },
+    {
+      "name": "哩哔轻小说",
+      "url": "https://www.bilinovel.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0134",
+      "logo": ""
+    },
+    {
+      "name": "神凑轻小说文库",
+      "url": "https://m.shencou.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0135",
+      "logo": ""
+    },
+    {
+      "name": "SF轻小说",
+      "url": "https://book.sfacg.com/?ref=clicli.com.cn",
+      "related": {},
+      "remark": "国产网文",
+      "issue": "",
+      "uid": "0136",
+      "logo": ""
+    },
+    {
+      "name": "轻书架",
+      "url": "https://www.lightnovel.love/",
+      "related": {
+        "GitHub": "https://github.com/LightNovelShelf/Web"
+      },
+      "remark": "",
+      "issue": "",
+      "uid": "0137",
+      "logo": ""
+    }
+  ],
+  "mmd": [
+    {
+      "name": "MMDLiST",
+      "url": "https://mmd-list.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0138",
+      "logo": ""
+    },
+    {
+      "name": "iwara",
+      "url": "https://iwara.tv/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0139",
+      "logo": ""
+    },
+    {
+      "name": "Niconico",
+      "url": "https://www.video.nicovideo.jp/ranking",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0140",
+      "logo": ""
+    },
+    {
+      "name": "BowlRoll",
+      "url": "https://bowlroll.net/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0141",
+      "logo": ""
+    },
+    {
+      "name": "模之屋",
+      "url": "https://www.aplaybox.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0142",
+      "logo": ""
+    }
+  ],
+  "search": [
+    {
+      "name": "GAL聚合搜索",
+      "url": "https://www.searchgal.top/",
+      "related": {},
+      "remark": "一键搜索多个站点的游戏资源",
+      "issue": "",
+      "uid": "0176",
+      "logo": ""
+    },
+    {
+      "name": "以图搜图",
+      "url": "https://www.saucenao.cn/",
+      "related": {},
+      "remark": "主搜插画，内置多个搜索引擎",
+      "issue": "",
+      "uid": "0177",
+      "logo": ""
+    },
+    {
+      "name": "Google",
+      "url": "https://www.google.com",
+      "related": {},
+      "remark": "普遍情况下先用这个",
+      "issue": "",
+      "uid": "0178",
+      "logo": ""
+    },
+    {
+      "name": "Yandex",
+      "url": "https://yandex.com/",
+      "related": {},
+      "remark": "穷途末路再来",
+      "issue": "",
+      "uid": "0179",
+      "logo": ""
+    },
+    {
+      "name": "二次元画像詳細検索",
+      "url": "https://ascii2d.net/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0180",
+      "logo": ""
+    },
+    {
+      "name": "Search IQDB",
+      "url": "https://iqdb.org/",
+      "related": {},
+      "remark": "穷途末路再来",
+      "issue": "",
+      "uid": "0181",
+      "logo": ""
+    },
+    {
+      "name": "trace.moe",
+      "url": "https://trace.moe/",
+      "related": {},
+      "remark": "截图识番",
+      "issue": "",
+      "uid": "0182",
+      "logo": ""
+    },
+    {
+      "name": "搜图Bot酱",
+      "url": "https://soutubot.moe/",
+      "related": {
+        "GitHub": "https://github.com/lolishinshi/imsearch"
+      },
+      "remark": "可局部搜图NH内的本子",
+      "issue": "",
+      "uid": "0183",
+      "logo": ""
+    },
+    {
+      "name": "VNS",
+      "url": "https://gal.saop.cc/",
+      "related": {
+        "GitHub": "https://github.com/AdingApkgg/vns/blob/gh-pages/README.md"
+      },
+      "remark": "Gal资源索引",
+      "issue": "",
+      "uid": "0184",
+      "logo": ""
+    }
+  ],
+  "tools": [
+    {
+      "name": "7-zip",
+      "url": "https://7-zip.org/download.html",
+      "related": {
+        "Github": "https://github.com/mcmilk/7-Zip-zstd"
+      },
+      "remark": "PC",
+      "tag": "",
+      "issue": "",
+      "uid": "0185",
+      "logo": ""
+    },
+    {
+      "name": "WinRAR",
+      "url": "https://www.rarlab.com/download.htm",
+      "related": {},
+      "remark": "PC",
+      "issue": "",
+      "uid": "0186",
+      "logo": ""
+    },
+    {
+      "name": "Bandzip",
+      "url": "https://cn.bandisoft.com/bandizip/",
+      "related": {},
+      "remark": "PC",
+      "issue": "",
+      "uid": "0187",
+      "logo": ""
+    },
+    {
+      "name": "Zarchiver",
+      "url": "https://www.zdevs.ru/en/za/apk.html",
+      "related": {},
+      "remark": "安卓",
+      "issue": "建议国内访问",
+      "uid": "0188",
+      "logo": ""
+    },
+    {
+      "name": "解压专家",
+      "url": "https://apps.apple.com/cn/app/id1400133654",
+      "related": {},
+      "remark": "iOS",
+      "issue": "",
+      "uid": "0189",
+      "logo": ""
+    },
+    {
+      "name": "LZ4",
+      "url": "https://github.com/lz4/lz4",
+      "related": {},
+      "remark": "常用于加密",
+      "issue": "",
+      "uid": "0190",
+      "logo": ""
+    },
+    {
+      "name": "Locale.Emulator",
+      "url": "https://xupefei.github.io/Locale-Emulator/",
+      "related": {
+        "GitHub": "https://github.com/xupefei/Locale-Emulator/releases",
+        "cloud.arisumika.top": "https://cloud.arisumika.top/s/qKHn"
+      },
+      "remark": "乱码转区",
+      "issue": "",
+      "uid": "0191",
+      "logo": ""
+    },
+    {
+      "name": "AppLocale",
+      "url": "",
+      "related": {
+        "cloud.arisumika.top": "https://cloud.arisumika.top/s/eYcO"
+      },
+      "remark": "乱码转区",
+      "issue": "",
+      "uid": "0192",
+      "logo": ""
+    },
+    {
+      "name": "NTLEA",
+      "url": "http://ntlea.codeplex.com/",
+      "related": {
+        "GitHub": "https://github.com/IshYume/ntlea-archive",
+        "cloud.arisumika.top": "https://cloud.arisumika.top/s/4DT1"
+      },
+      "remark": "乱码转区",
+      "issue": "",
+      "uid": "0193",
+      "logo": ""
+    },
+    {
+      "name": "LocaleSwitch",
+      "url": "",
+      "related": {
+        "cloud.arisumika.top": "https://cloud.arisumika.top/s/rJuy"
+      },
+      "remark": "乱码转区",
+      "issue": "",
+      "uid": "0194",
+      "logo": ""
+    },
+    {
+      "name": "Tyranor",
+      "url": "https://www.tyranoremu.com/",
+      "related": {},
+      "remark": "多引擎gal模拟器 安卓端",
+      "issue": "",
+      "uid": "0195",
+      "logo": ""
+    },
+    {
+      "name": "ARKRPG",
+      "url": "https://arkrpg.tech/",
+      "related": {},
+      "remark": "RPG引擎模拟器 iOS端",
+      "issue": "",
+      "uid": "0196",
+      "logo": ""
+    },
+    {
+      "name": "ONScripter",
+      "url": "https://ogapee.github.io/www/onscripter.html",
+      "related": {
+        "GitHub": "https://github.com/YuriSizuku/OnscripterYuri",
+        "App Store": "https://apps.apple.com/cn/app/onsplayer/id1388250129"
+      },
+      "remark": "ONS引擎模拟器 全平台",
+      "issue": "",
+      "uid": "0197",
+      "logo": ""
+    },
+    {
+      "name": "Kirikiroid2",
+      "url": "https://github.com/zeas2/Kirikiroid2",
+      "related": {
+        "App Store": "https://apps.apple.com/cn/app/xp3player/id1064060287",
+        "cloud.arisumika.top": "https://cloud.arisumika.top/s/OntK"
+      },
+      "remark": "Kirikir引擎模拟器，建议去用176号Issues提到的分支",
+      "issue": "",
+      "uid": "0198",
+      "logo": ""
+    },
+    {
+      "name": "Winlator",
+      "url": "https://winlator.org/",
+      "related": {
+        "GitHub": "https://github.com/brunodev85/winlator",
+        "cloud.arisumika.top": "https://cloud.arisumika.top/s/KpF7"
+      },
+      "remark": "安卓运行winx86_64程序",
+      "issue": "",
+      "uid": "0199",
+      "logo": ""
+    },
+    {
+      "name": "Foobar2000",
+      "url": "https://www.foobar2000.org/",
+      "related": {},
+      "remark": "高级免费音频播放器，baka系列为二次元美化版",
+      "issue": "助听器预定",
+      "uid": "0091",
+      "logo": ""
+    },
+    {
+      "name": "PotPlayer",
+      "url": "https://potplayer.tv/",
+      "related": {},
+      "remark": "高级免费视频播放器",
+      "issue": "调教有一定门槛",
+      "uid": "0201",
+      "logo": ""
+    },
+    {
+      "name": "MT管理器",
+      "url": "https://mt2.cn/",
+      "related": {},
+      "remark": "Android 平台文件管理/逆向修改器",
+      "issue": "",
+      "uid": "0202",
+      "logo": ""
+    },
+    {
+      "name": "VC++运行库",
+      "url": "https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170",
+      "related": {
+        "AIO（推荐）": "https://github.com/joyelkhan/AIO_Runtimes_Installer"
+      },
+      "remark": "",
+      "tag": "",
+      "issue": "",
+      "uid": "0203",
+      "logo": ""
+    },
+    {
+      "name": ".NET 框架",
+      "url": "https://dotnet.microsoft.com/zh-cn/download",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0204",
+      "logo": ""
+    },
+    {
+      "name": "DirectX_Repair",
+      "url": "https://blog.csdn.net/vbcom/article/details/6962388",
+      "related": {
+        "blog.csdn.net": "https://blog.csdn.net/xiyang_1990/article/details/145011740",
+        "cloud.arisumika.top": "https://cloud.arisumika.top/s/GzC5"
+      },
+      "remark": "",
+      "tag": "",
+      "issue": "",
+      "uid": "0205",
+      "logo": ""
+    },
+    {
+      "name": "IDM",
+      "url": "https://www.internetdownloadmanager.com/",
+      "related": {
+        "52pojie.cn": "https://www.52pojie.cn/"
+      },
+      "remark": "多线程下载器 要钱，可以去吾爱破解论坛找破解版",
+      "issue": "",
+      "uid": "0206",
+      "logo": ""
+    },
+    {
+      "name": "qBittorrent EE",
+      "url": "https://github.com/c0re100/qBittorrent-Enhanced-Edition",
+      "related": {},
+      "remark": "BT下载器",
+      "issue": "",
+      "uid": "0207",
+      "logo": ""
+    },
+    {
+      "name": "v2rayN",
+      "url": "https://github.com/2dust/v2rayN",
+      "related": {},
+      "remark": "Win的Xray图形化代理客户端",
+      "issue": "",
+      "uid": "0208",
+      "logo": ""
+    }
+  ],
+  "valhalla": [
+    {
+      "name": "18hh游戏库",
+      "url": "",
+      "related": {},
+      "remark": "acg资源,h油",
+      "issue": "域名过期",
+      "uid": "0002",
+      "logo": ""
+    },
+    {
+      "name": "喵窝",
+      "url": "https://miaowulifan.life/",
+      "related": {},
+      "remark": "里番",
+      "issue": "",
+      "uid": "0034",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "http://bt.acg.gg/sort-2-1.html",
+      "related": {},
+      "remark": "中文",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0054",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "http://share.xfsub.com:88/",
+      "related": {},
+      "remark": "",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0055",
+      "logo": ""
+    },
+    {
+      "name": "喵窝",
+      "url": "http://ww1.nyagal.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0056",
+      "logo": ""
+    },
+    {
+      "name": "ACG1234享",
+      "url": "http://www.acg1234.com/",
+      "related": {},
+      "remark": "",
+      "issue": "域名过期",
+      "uid": "0063",
+      "logo": ""
+    },
+    {
+      "name": "i社游戏",
+      "url": "http://www.ishe123.com/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0069",
+      "logo": ""
+    },
+    {
+      "name": "怡萱动漫",
+      "url": "http://www.yxdm.tv/",
+      "related": {},
+      "remark": "度盘资源",
+      "issue": "跑路，归期不明",
+      "uid": "0094",
+      "logo": ""
+    },
+    {
+      "name": "Kindle漫画仓库",
+      "url": "http://www.zerobyw8.com/",
+      "related": {},
+      "remark": "下载",
+      "issue": "域名过期",
+      "uid": "0144",
+      "logo": ""
+    },
+    {
+      "name": "宅次元",
+      "url": "https://18moe.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0146",
+      "logo": ""
+    },
+    {
+      "name": "acgngame",
+      "url": "https://bbs.acgngame.net/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0148",
+      "logo": ""
+    },
+    {
+      "name": "Galgame终点",
+      "url": "https://bbs.zdfx.net/",
+      "related": {},
+      "remark": "更行快拥有精良的Galgame。相关技术资源多。",
+      "issue": "下线",
+      "uid": "0153",
+      "logo": ""
+    },
+    {
+      "name": "绅士仓库",
+      "url": "https://cangku.icu/",
+      "related": {},
+      "remark": "",
+      "issue": "Too many requests",
+      "uid": "0324",
+      "logo": ""
+    },
+    {
+      "name": "CE家族社",
+      "url": "https://cefamilie.com/CE",
+      "related": {},
+      "remark": "汉化组资源官方发布网站。",
+      "issue": "下线",
+      "uid": "0158",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://dlilib.com/animation/",
+      "related": {},
+      "remark": "里表混杂/不全",
+      "issue": "",
+      "uid": "0159",
+      "logo": ""
+    },
+    {
+      "name": "喵绅",
+      "url": "https://hcomic.in/",
+      "related": {},
+      "remark": "与E-hentai同步更新。",
+      "issue": "",
+      "uid": "0160",
+      "logo": ""
+    },
+    {
+      "name": "里界回廊",
+      "url": "https://ht.acgbuster.com/category/%E6%B8%B8%E6%88%8F",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0166",
+      "logo": ""
+    },
+    {
+      "name": "黄油作坊",
+      "url": "https://huangyouzuofang.com/category?variant=zh-hant",
+      "related": {},
+      "remark": "不提供下载服务",
+      "issue": "",
+      "uid": "0169",
+      "logo": ""
+    },
+    {
+      "name": "杂站",
+      "url": "https://hyacg.com/forum.php",
+      "related": {},
+      "remark": "Happy Yooo!社区",
+      "issue": "",
+      "uid": "0173",
+      "logo": ""
+    },
+    {
+      "name": "番剧删减表",
+      "url": "https://hzj.wiki/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0200",
+      "logo": ""
+    },
+    {
+      "name": "爱弹幕",
+      "url": "https://idanmu.at/",
+      "related": {},
+      "remark": "综合资源网站，游戏资源较多。",
+      "issue": "",
+      "uid": "0216",
+      "logo": ""
+    },
+    {
+      "name": "金阿尼动画",
+      "url": "https://kimani22.com/",
+      "related": {},
+      "remark": "",
+      "issue": "数据库拒绝访问",
+      "uid": "0228",
+      "logo": ""
+    },
+    {
+      "name": "动漫之家",
+      "url": "https://manhua.idmzj.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0229",
+      "logo": ""
+    },
+    {
+      "name": "Nyadora",
+      "url": "https://nyadora.moe/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0230",
+      "logo": ""
+    },
+    {
+      "name": "Nysource",
+      "url": "https://nysoure.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0231",
+      "logo": ""
+    },
+    {
+      "name": "nyaa",
+      "url": "https://sukebei.nyaa.si/",
+      "related": {},
+      "remark": "插画/漫画",
+      "issue": "",
+      "uid": "0232",
+      "logo": ""
+    },
+    {
+      "name": "H5Gal",
+      "url": "https://www.521gal.net/",
+      "related": {},
+      "remark": "h油为主",
+      "issue": "下线",
+      "uid": "0233",
+      "logo": ""
+    },
+    {
+      "name": "91MOWANG",
+      "url": "https://www.91mowang.com/",
+      "related": {},
+      "remark": "",
+      "issue": "域名过期",
+      "uid": "0234",
+      "logo": ""
+    },
+    {
+      "name": "acgbus",
+      "url": "https://www.acgbuster.icu/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0235",
+      "logo": ""
+    },
+    {
+      "name": "AGE动漫",
+      "url": "https://www.agedm.io/",
+      "related": {},
+      "remark": "",
+      "tag": "在线",
+      "issue": "后端故障",
+      "uid": "0236",
+      "logo": ""
+    },
+    {
+      "name": "ACG爱动漫",
+      "url": "https://www.aidm12.com/",
+      "related": {},
+      "remark": "",
+      "issue": "域名过期",
+      "uid": "0237",
+      "logo": ""
+    },
+    {
+      "name": "crazy ideal",
+      "url": "https://www.crazyideal.com/",
+      "related": {},
+      "remark": "综合资源网站。",
+      "issue": "下线",
+      "uid": "0238",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://www.gal123.com/jump/home?to=https%3A%2F%2Fhzj.wiki%2F",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0239",
+      "logo": ""
+    },
+    {
+      "name": "G车库",
+      "url": "https://www.galgame.lol/",
+      "related": {},
+      "remark": "综合资源网站。",
+      "issue": "域名过期",
+      "uid": "0240",
+      "logo": ""
+    },
+    {
+      "name": "Mangabz",
+      "url": "https://www.mangabz.com/",
+      "related": {},
+      "remark": "",
+      "issue": "跑路",
+      "uid": "0241",
+      "logo": ""
+    },
+    {
+      "name": "橘子动漫",
+      "url": "https://www.mgnacg.com/",
+      "related": {},
+      "remark": "",
+      "issue": "4个域名均显示下线",
+      "uid": "0242",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://www.nicemoe.com/video/",
+      "related": {},
+      "remark": "",
+      "tag": "在线",
+      "issue": "",
+      "uid": "0244",
+      "logo": ""
+    },
+    {
+      "name": "喵窝",
+      "url": "https://www.nyavo.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0245",
+      "logo": ""
+    },
+    {
+      "name": "绅士ACG",
+      "url": "https://www.shenshiacg.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0246",
+      "logo": ""
+    },
+    {
+      "name": "二次元下午茶",
+      "url": "https://www.teaiii.com/",
+      "related": {},
+      "remark": "高质量MMD",
+      "issue": "域名过期",
+      "uid": "0248",
+      "logo": ""
+    },
+    {
+      "name": "MyGalgame（忧郁的loli）",
+      "url": "https://www.ttloli.com/",
+      "related": {
+        "mygalgame.com": "https://www.mygalgame.com/"
+      },
+      "remark": "失落的loli",
+      "issue": "停止维护，剩余资源需用磁力",
+      "uid": "0249",
+      "logo": ""
+    },
+    {
+      "name": "唯のVN档案馆",
+      "url": "https://www.yinghu.xyz/",
+      "related": {},
+      "remark": "",
+      "issue": "域名过期",
+      "uid": "0250",
+      "logo": ""
+    },
+    {
+      "name": "Zero搬运网",
+      "url": "https://www.zerobyw8.com/",
+      "related": {},
+      "remark": "日本生肉",
+      "issue": "域名过期",
+      "uid": "0251",
+      "logo": ""
+    },
+    {
+      "name": "宅acg",
+      "url": "https://www.zhaiacgb.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0252",
+      "logo": ""
+    },
+    {
+      "name": "ZODGAME",
+      "url": "https://www.zodgame.us/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0253",
+      "logo": ""
+    },
+    {
+      "name": "星月号",
+      "url": "https://x.xmoon.club/",
+      "related": {},
+      "remark": "h油",
+      "issue": "下线",
+      "uid": "0254",
+      "logo": ""
+    },
+    {
+      "name": "xacg （）",
+      "url": "https://xacg.me/",
+      "related": {
+        "其他链接": "https://xxacg.net/"
+      },
+      "remark": "",
+      "tag": "需登录",
+      "issue": "下线",
+      "uid": "0255",
+      "logo": ""
+    },
+    {
+      "name": "靴下小屋",
+      "url": "https://xuexia15.net/·https:/songshuxy.com/",
+      "related": {},
+      "remark": "综合资源网站，靴下翻译组官网。",
+      "issue": "下线",
+      "uid": "0257",
+      "logo": ""
+    },
+    {
+      "name": "烟郁Galgame",
+      "url": "https://yanyugal.top/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0259",
+      "logo": ""
+    },
+    {
+      "name": "樱花ACG",
+      "url": "https://yhacg.us/archives/category/game/pc/galgame",
+      "related": {
+        "tieba.baidu.com": "https://tieba.baidu.com/f?kw=%E6%A8%B1%E8%8A%B1acg"
+      },
+      "remark": "",
+      "issue": "下线",
+      "uid": "0260",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://mikocon.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0261",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://sakakirio.com/",
+      "related": {},
+      "remark": "",
+      "issue": "域名过期",
+      "uid": "0262",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://sayhuahuo.net/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0263",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://soraacg.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0264",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://tianshie.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0265",
+      "logo": ""
+    },
+    {
+      "name": "妖次元",
+      "url": "http://www.510051.xyz/",
+      "related": {},
+      "remark": ",av,套图,小说,色图,磁力",
+      "issue": "",
+      "uid": "0266",
+      "logo": ""
+    },
+    {
+      "name": "叽哩叽哩",
+      "url": "http://www.jiligame.com/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0267",
+      "logo": ""
+    },
+    {
+      "name": "魔窟二次元",
+      "url": "https://www.moku1.com/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0268",
+      "logo": ""
+    },
+    {
+      "name": "萌宅领域",
+      "url": "http://www.mzlingy.cc/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0269",
+      "logo": ""
+    },
+    {
+      "name": "绅士会所",
+      "url": "http://www.sshs.xyz/",
+      "related": {},
+      "remark": "acg资源套图",
+      "issue": "域名过期",
+      "uid": "0270",
+      "logo": ""
+    },
+    {
+      "name": "天使二次元",
+      "url": "https://www.tianshie.com/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0271",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://acglover.xyz/",
+      "related": {},
+      "remark": "杂乱 网盘 里番为主",
+      "issue": "",
+      "uid": "0272",
+      "logo": ""
+    },
+    {
+      "name": "Japanese ASMR",
+      "url": "https://japaneseasmr.com/",
+      "related": {},
+      "remark": "同人音声网站 以前的资源可能无法下载",
+      "issue": "",
+      "uid": "0273",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "http://www.acglf.cn/music",
+      "related": {},
+      "remark": "中文/ost下载",
+      "issue": "",
+      "uid": "0275",
+      "logo": ""
+    },
+    {
+      "name": "萌幻之乡",
+      "url": "https://hmoe.top/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0276",
+      "logo": ""
+    },
+    {
+      "name": "小猫站",
+      "url": "https://www.crazyideal.com/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0277",
+      "logo": ""
+    },
+    {
+      "name": "扶她奶茶",
+      "url": "https://www.futanaicha.xyz/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0278",
+      "logo": ""
+    },
+    {
+      "name": "VNDL",
+      "url": "https://www.galrc.eu.org/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0279",
+      "logo": ""
+    },
+    {
+      "name": "哥特动漫王国",
+      "url": "https://www.gtloli.gay/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0280",
+      "logo": ""
+    },
+    {
+      "name": "里番屋",
+      "url": "https://www.lifanroom.com/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0281",
+      "logo": ""
+    },
+    {
+      "name": "萌站",
+      "url": "https://www.mengzhan521.com/",
+      "related": {},
+      "remark": "",
+      "issue": "下线",
+      "uid": "0282",
+      "logo": ""
+    },
+    {
+      "name": "ACG Fun",
+      "url": "https://www.acgames.cc/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0283",
+      "logo": ""
+    },
+    {
+      "name": "B宅网",
+      "url": "http://www.bzhai.com/game.html",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0284",
+      "logo": ""
+    },
+    {
+      "name": "404ACG",
+      "url": "https://www.404acg.com/",
+      "related": {},
+      "remark": "服务器故障",
+      "issue": "",
+      "uid": "0285",
+      "logo": ""
+    },
+    {
+      "name": "Hsteam游戏平台",
+      "url": "https://www.hgamedown.com/",
+      "related": {},
+      "remark": "需下应用",
+      "tag": "需注册",
+      "issue": "",
+      "uid": "0286",
+      "logo": ""
+    },
+    {
+      "name": "A-cute",
+      "url": "http://www.a-cute.jp/",
+      "related": {},
+      "remark": "日文/黄油售卖/情报",
+      "issue": "终止服务",
+      "uid": "0287",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "http://eroge-library.net/",
+      "related": {},
+      "remark": "日文/更新情报/壁纸资源",
+      "issue": "",
+      "uid": "0288",
+      "logo": ""
+    },
+    {
+      "name": "萌番",
+      "url": "https://www.moefan.cc/",
+      "related": {},
+      "remark": "",
+      "issue": "域名过期",
+      "uid": "0289",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://bbs.2dkf.com/thread.php?fid=68",
+      "related": {},
+      "remark": "中文",
+      "tag": "需注册",
+      "issue": "域名过期",
+      "uid": "0290",
+      "logo": ""
+    },
+    {
+      "name": "琉璃",
+      "url": "https://www.liuli.pw/",
+      "related": {},
+      "remark": "中文/论坛类",
+      "issue": "域名过期",
+      "uid": "0291",
+      "logo": ""
+    },
+    {
+      "name": "7acg",
+      "url": "https://www.7acg.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0292",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://www.moe-plus.net/",
+      "related": {},
+      "remark": "新作情报",
+      "issue": "",
+      "uid": "0293",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://www.crazyideal.com/game",
+      "related": {},
+      "remark": "中文",
+      "issue": "",
+      "uid": "0294",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://www.fwuyu.com/",
+      "related": {},
+      "remark": "社合集",
+      "issue": "",
+      "uid": "0295",
+      "logo": ""
+    },
+    {
+      "name": "天使？",
+      "url": "https://www.tianshif.com/acg/game",
+      "related": {},
+      "remark": "",
+      "issue": "域名过期",
+      "uid": "0296",
+      "logo": ""
+    },
+    {
+      "name": "飞云下载",
+      "url": "https://feiyunxiazai.com/",
+      "related": {},
+      "remark": "",
+      "issue": "域名过期",
+      "uid": "0297",
+      "logo": ""
+    },
+    {
+      "name": "幻萌？",
+      "url": "https://huan.moe/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0298",
+      "logo": ""
+    },
+    {
+      "name": "颖之夏Gal",
+      "url": "https://www.xia21ying.cn/",
+      "related": {},
+      "remark": "",
+      "issue": "人间蒸发",
+      "uid": "0299",
+      "logo": ""
+    },
+    {
+      "name": "欧派二次元",
+      "url": "https://opecy.cc/",
+      "related": {},
+      "remark": "和ACG茶差不多",
+      "issue": "",
+      "uid": "0301",
+      "logo": ""
+    },
+    {
+      "name": "穹之下",
+      "url": "https://www.soraacg.com/",
+      "related": {},
+      "remark": "",
+      "issue": "域名过期",
+      "uid": "0302",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "http://hentaihaven.org/",
+      "related": {},
+      "remark": "里番英语生肉",
+      "tag": "在线",
+      "issue": "服务器故障",
+      "uid": "0304",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://sukebei.nyaa.si/?f=0&c=1_1&q=",
+      "related": {},
+      "remark": "里番 需下载",
+      "issue": "",
+      "uid": "0305",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "http://www.yacg.cc/whole/14.html",
+      "related": {},
+      "remark": "里番",
+      "issue": "域名过期",
+      "uid": "0306",
+      "logo": ""
+    },
+    {
+      "name": "fapforfun",
+      "url": "http://fapforfun.net/",
+      "related": {
+        "fapforfun.cc": "https://fapforfun.cc/"
+      },
+      "remark": "同人作品",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0307",
+      "logo": ""
+    },
+    {
+      "name": "（暂无）",
+      "url": "https://anidex.info/?id=12",
+      "related": {},
+      "remark": "英文、同人作品偏多",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0308",
+      "logo": ""
+    },
+    {
+      "name": "恋爱游戏网",
+      "url": "https://www.lianaiyx.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0309",
+      "logo": ""
+    },
+    {
+      "name": "极点ACG",
+      "url": "https://lspgal.com/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0310",
+      "logo": ""
+    },
+    {
+      "name": "幽隐恋梦",
+      "url": "https://ercygame.com/",
+      "related": {},
+      "remark": "生肉",
+      "issue": "",
+      "uid": "0311",
+      "logo": ""
+    },
+    {
+      "name": "青空彼端",
+      "url": "https://www.acgns.xyz/",
+      "related": {},
+      "remark": "",
+      "issue": "站长被请喝茶了",
+      "uid": "0312",
+      "logo": ""
+    },
+    {
+      "name": "夏轩阁",
+      "url": "https://xiayuge1.top/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0314",
+      "logo": ""
+    },
+    {
+      "name": "纯音",
+      "url": "https://www.cyssoft.top/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0315",
+      "logo": ""
+    },
+    {
+      "name": "GAL研究部",
+      "url": "https://galccg.com/",
+      "related": {},
+      "remark": "",
+      "issue": "跑路了",
+      "uid": "0316",
+      "logo": ""
+    },
+    {
+      "name": "莉莉絲の資源倉庫",
+      "url": "https://sakakirio.com/",
+      "related": {},
+      "remark": "网盘",
+      "issue": "",
+      "uid": "0318",
+      "logo": ""
+    },
+    {
+      "name": "Puppet Studio",
+      "url": "https://abnormalize.icu/",
+      "related": {},
+      "remark": "网盘",
+      "issue": "",
+      "uid": "0319",
+      "logo": ""
+    },
+    {
+      "name": "迷迭香的博客",
+      "url": "https://rosmontis.com/",
+      "related": {},
+      "remark": "金盆洗手转为技术向博客",
+      "issue": "",
+      "uid": "0320",
+      "logo": ""
+    },
+    {
+      "name": "unkiller喵の小站",
+      "url": "https://unkiller.xyz/",
+      "related": {},
+      "remark": "公告留档",
+      "issue": "跑路了",
+      "uid": "0321",
+      "logo": ""
+    },
+    {
+      "name": "MyACG",
+      "url": "https://myacg.pro/",
+      "related": {},
+      "remark": "",
+      "issue": "",
+      "uid": "0322",
+      "logo": ""
+    },
+    {
+      "name": "莫邪",
+      "url": "https://xiuren.cyou/",
+      "related": {},
+      "remark": "本人声明",
+      "issue": "站长被请喝茶了",
+      "uid": "0323",
+      "logo": ""
+    }
+  ],
+  "voice_music": [
+    {
+      "name": "ACG.RIP",
+      "url": "https://acg.rip/",
+      "related": {},
+      "remark": "",
+      "tag": "BT",
+      "issue": "",
+      "uid": "0083",
+      "logo": ""
+    },
+    {
+      "name": "ASMR Online",
+      "url": "https://asmr.one/",
+      "related": {},
+      "remark": "同人音声可在线/下载，wav/flac/MP3",
+      "tag": "需翻墙",
+      "issue": "",
+      "uid": "0084",
+      "logo": ""
+    },
+    {
+      "name": "漫音社",
+      "url": "http://www.acgjc.com/",
+      "related": {},
+      "remark": "主打音乐，但是也提供一些综合资源",
+      "issue": "",
+      "uid": "0085",
+      "logo": ""
+    },
+    {
+      "name": "hentai4daily",
+      "url": "https://hentai4daily.com/",
+      "related": {},
+      "remark": "黄油 动画 同人音声 3D动画",
+      "issue": "",
+      "uid": "0086",
+      "logo": ""
+    },
+    {
+      "name": "天使动漫",
+      "url": "https://www.tsdm39.com/forum.php",
+      "related": {},
+      "remark": "资源庞大、数据混杂，个人推荐用来下载音乐",
+      "issue": "",
+      "uid": "0087",
+      "logo": ""
+    },
+    {
+      "name": "鸟白岛演绎厅",
+      "url": "https://www.summerpockets.com/",
+      "related": {},
+      "remark": "ACG音乐论坛",
+      "issue": "",
+      "uid": "0088",
+      "logo": ""
+    },
+    {
+      "name": "Diverse Direct",
+      "url": "https://diverse.direct/",
+      "related": {},
+      "remark": "日文同人音乐情报/售卖 含实体",
+      "issue": "",
+      "uid": "0089",
+      "logo": ""
+    },
+    {
+      "name": "洛雪音乐LX Music",
+      "url": "https://github.com/lyswhut/lx-music-desktop",
+      "related": {},
+      "remark": "无损音乐下载",
+      "issue": "",
+      "uid": "0090",
+      "logo": ""
+    }
+  ],
+  "wiki": [
+    {
+      "name": "Galgame Wiki",
+      "url": "https://www.galgame.it/",
+      "related": {
+        "GitHub": "https://github.com/sombermengling/galgamewiki"
+      },
+      "remark": "GAL百科",
+      "issue": "",
+      "uid": "0215",
+      "logo": ""
+    },
+    {
+      "name": "Sharotto 喵源领域",
+      "url": "https://www.sharotto.com/",
+      "related": {},
+      "remark": "GALwiki 下载 每日限次",
+      "tag": "需登录",
+      "issue": "",
+      "uid": "0015",
+      "logo": ""
+    },
+    {
+      "name": "番组维基",
+      "url": "https://bgm.wiki/",
+      "related": {},
+      "remark": "动漫WIKI",
+      "issue": "",
+      "uid": "0217",
+      "logo": ""
+    },
+    {
+      "name": "CN GAL资料站",
+      "url": "https://www.cngal.org/",
+      "related": {},
+      "remark": "国产GALWIKI",
+      "issue": "",
+      "uid": "0218",
+      "logo": ""
+    },
+    {
+      "name": "视觉小说数据库",
+      "url": "https://vndb.org/",
+      "related": {},
+      "remark": "国际galWIKI",
+      "issue": "",
+      "uid": "0219",
+      "logo": ""
+    },
+    {
+      "name": "GAL图书馆",
+      "url": "https://gallibrary.pw/",
+      "related": {},
+      "remark": "WIKI",
+      "issue": "",
+      "uid": "0220",
+      "logo": ""
+    },
+    {
+      "name": "Galgamer",
+      "url": "https://galgamer.moe/",
+      "related": {},
+      "remark": "GAL资料/评鉴",
+      "issue": "",
+      "uid": "0221",
+      "logo": ""
+    },
+    {
+      "name": "Acggame",
+      "url": "https://acgink.ink/",
+      "related": {},
+      "remark": "不知道玩什么时当菜单看 收费",
+      "issue": "",
+      "uid": "0222",
+      "logo": ""
+    },
+    {
+      "name": "MyAnimeList",
+      "url": "https://myanimelist.net/",
+      "related": {},
+      "remark": "英文日本动画数据库/评分",
+      "issue": "",
+      "uid": "0223",
+      "logo": ""
+    },
+    {
+      "name": "AniDB",
+      "url": "http://anidb.net/",
+      "related": {},
+      "remark": "英文 动画资料/评分",
+      "issue": "",
+      "uid": "0224",
+      "logo": ""
+    },
+    {
+      "name": "萌系御宅新闻速报",
+      "url": "http://otanews.livedoor.biz/",
+      "related": {},
+      "remark": "动画类新闻",
+      "issue": "",
+      "uid": "0225",
+      "logo": ""
+    },
+    {
+      "name": "GalError",
+      "url": "https://www.galerror.top/",
+      "related": {},
+      "remark": "Galgame 报错解决百科",
+      "issue": "",
+      "uid": "0226",
+      "logo": ""
+    }
+  ]
+}
