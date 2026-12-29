@@ -488,7 +488,7 @@ public static class RecoveryService
     {
         try
         {
-            var psi = new ProcessStartInfo(sevenZip, $"t -p\"{password}\" \"{archive}\"")
+            var psi = new ProcessStartInfo(sevenZip)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -496,6 +496,9 @@ public static class RecoveryService
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
+            psi.ArgumentList.Add("t");
+            psi.ArgumentList.Add("-p" + password);
+            psi.ArgumentList.Add(archive);
             using var p = Process.Start(psi);
             if (p == null) return false;
             try { p.StandardInput.Close(); } catch { }
