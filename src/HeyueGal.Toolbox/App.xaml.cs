@@ -10,6 +10,13 @@ public partial class App : Application
     {
         base.OnStartup(e);
         Logger.Write("app start " + string.Join(" ", e.Args));
+        try
+        {
+            foreach (var line in SystemInfo.Describe()) Logger.Write("env " + line);
+        }
+        catch
+        {
+        }
         AppAssets.CleanupTemp();
         if (e.Args.Length >= 2 && e.Args[0] == "--rarhash")
         {
