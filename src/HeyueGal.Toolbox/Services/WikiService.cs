@@ -14,6 +14,7 @@ public class WikiState
 {
     public List<WikiPage> Pages { get; set; } = new();
     public string SyncedAt { get; set; } = "";
+    public string Version { get; set; } = "";
 }
 
 public static class WikiService
@@ -25,6 +26,8 @@ public static class WikiService
         if (File.Exists(AppPaths.WikiCacheFile) && TryParse(File.ReadAllText(AppPaths.WikiCacheFile), out var cached))
         {
             cached.SyncedAt = File.GetLastWriteTime(AppPaths.WikiCacheFile).ToString("yyyy-MM-dd HH:mm");
+            var meta = MetaStore.Load(AppPaths.WikiMetaFile);
+            if (meta != null && !string.IsNullOrEmpty(meta.Version)) cached.Version = meta.Version;
             return cached;
         }
         var builtin = Path.Combine(AppPaths.WebRoot, "wiki-data.json");
@@ -36,13 +39,35 @@ public static class WikiService
         return new WikiState { SyncedAt = "无数据" };
     }
 
-    public static async Task<WikiState> SyncAsync(string url)
+    public static async Task<WikiState> SyncAsync(string url, string manifestUrl = null)
     {
         var json = await Http.GetStringAsync(url);
         if (!TryParse(json, out var state)) throw new InvalidDataException("数据不是有效的 Wiki 清单");
         File.WriteAllText(AppPaths.WikiCacheFile, json);
         state.SyncedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+        state.Version = await TryReadManifestVersionAsync(manifestUrl, "wiki") ?? "";
+        MetaStore.Save(AppPaths.WikiMetaFile, new DataMeta { Version = state.Version, UpdatedAt = state.SyncedAt, Source = url });
         return state;
+    }
+
+    private static async Task<string> TryReadManifestVersionAsync(string manifestUrl, string key)
+    {
+        if (string.IsNullOrWhiteSpace(manifestUrl)) return null;
+        try
+        {
+            var mf = await Http.GetStringAsync(manifestUrl);
+            using var doc = JsonDocument.Parse(mf);
+            if (doc.RootElement.TryGetProperty("data", out var data) &&
+                data.TryGetProperty(key, out var node) &&
+                node.TryGetProperty("version", out var v))
+            {
+                return v.GetString() ?? "";
+            }
+        }
+        catch
+        {
+        }
+        return null;
     }
 
     private static bool TryParse(string json, out WikiState state)
@@ -72,9 +97,6 @@ public static class WikiService
 
     private static string Sanitize(string html)
     {
-        html = System.Text.RegularExpressions.Regex.Replace(html, @"(?is)<(script|style|iframe|object|embed)[^>]*>.*?</\1>", "");
-        html = System.Text.RegularExpressions.Regex.Replace(html, @"(?i)\son\w+\s*=\s*(""[^""]*""|'[^']*')", "");
-        html = System.Text.RegularExpressions.Regex.Replace(html, @"(?i)javascript:", "");
-        return html;
+        return HtmlSanitizer.Sanitize(html);
     }
 }
