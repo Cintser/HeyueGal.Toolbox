@@ -10,7 +10,7 @@
 - **是什么**：面向 Galgame 资源「解压 / 解密 / 运行环境」「密码恢复」「文件分析」的一体化 Windows 桌面工具。v1.0，仅支持 Windows x64。
 - **核心交互**：用户只拖入一个文件，程序按**文件头魔数**识别真实格式，逐层剥离 / 解密 / 解包，直到没有可继续处理的归档层；全过程不要求用户理解格式、分卷、加密方式。
 - **宿主**：.NET 8 WPF（无边框窗口）承载 WebView2，界面是纯 HTML/CSS/JS（无框架），通过 `postMessage` JSON 协议与 C# 通信；界面不可用时同一份 HTML 可在浏览器里以演示模式运行。
-- **内核**：全部随程序分发——自研 ZIP（ZipCrypto/WinZip AES 校验/文件名编码）、自研 LZ4 帧解码器、图种/OLE 拆包、分卷合并、分析器、密码恢复引擎；外部二进制只保留 3 个：`7z.exe`（RAR4/5、7z、BZIP2、XZ、ZSTD）、`ssefenc.jar` + 精简 JRE（S.S.E./ENC 解密）。GPU 模式在检测到本机 `hashcat.exe` 时桥接调用（可选）。
+- **内核**：全部随程序分发——自研 ZIP（ZipCrypto / WinZip AES 解包、ZIP64 基础支持、文件名编码）、自研 LZ4 帧解码器、图种/OLE 拆包、分卷合并、分析器、密码恢复引擎；外部二进制只保留 3 个：`7z.exe`（RAR4/5、7z、BZIP2、XZ、ZSTD）、`ssefenc.jar` + 精简 JRE（S.S.E./ENC 解密）。GPU 模式在检测到本机 `hashcat.exe` 时桥接调用（可选）。
 - **分发**：自包含单文件发布；另有「外部资源」打包形态 `resources.pak`，首次启动时释放到 `%APPDATA%\HeyueGal\{wwwroot,engine}` 并自删资源包，使程序目录在首次运行后变小。附带 WinForms 卸载工具（按 `appfiles.txt` 清单校验，目录内有非本工具文件时禁用自动删除）。
 - **代码规模（约）**：宿主 C# ≈ 4,500 行（其中 `Core.cs` 1,782 行）、前端 `index.html` 1,198 行 + `app.js` 1,579 行、卸载工具 222 行；设计稿 `ui-mock.html` 约 1,800 行。
 
@@ -70,7 +70,7 @@ ui-mock.html                        # 浏览器设计稿（演示模式，不经
 promo.html                          # 宣传页（同步到 GitHub 仓库 docs/index.html）
 ```
 
-GitHub 仓库 `Cintser/HeyueGal.Toolbox`：源码、`ui-mock.html`、`promo.html`、`docs/`、README、MIT LICENSE；`tools/` 二进制与 `bin/obj/logs` 被 `.gitignore` 排除。
+GitHub 仓库 `Cintser/HeyueGal.Toolbox`：源码、`ui-mock.html`、`promo.html`、`docs/`、README、LICENSE（非商用自定义许可，须署名原作者 Cintser，禁止商用）；`tools/` 二进制与 `bin/obj/logs` 被 `.gitignore` 排除。
 
 ---
 
@@ -279,7 +279,7 @@ GitHub 仓库 `Cintser/HeyueGal.Toolbox`：源码、`ui-mock.html`、`promo.html
 3. 未命中则循环弹出密码框，用户输入后只测这一个候选；用户取消 → 抛取消异常（任务显示已取消）；密码错误时层详情显示「密码错误」并继续询问。
 4. 找到密码后逐条解密写出：加密条目走 `TryExtract`，明文条目现场读 Store/Deflate；每条都做 `GetFullPath` 前缀校验，越界直接抛「压缩包包含非法路径」。返回「N 个条目 · ZipCrypto 已解密」。
 
-> 能力边界（重要）：内置引擎只**解包** Store/Deflate 的 ZipCrypto（以及未加密 ZIP）。WinZip AES 仅实现了「密码校验」（供恢复模块用），**没有实现 AES 解密输出**；ZIP64、数据描述符（Flags&8）的加密条目、Deflate64/BZip2/LZMA 等压缩方法不支持或交由 7z 外的路径失败。`ExtractZipAutoAsync` 固定用 `entries[0]` 验证密码，若第一条目未加密则会出现「密码永远错误」的逻辑缺陷。
+> 能力边界（重要，2026-12-29 A1/A2 后）：内置引擎**解包** Store/Deflate 的 ZipCrypto（以及未加密 ZIP）与 WinZip AES（AE-1/AE-2，`TryExtractAes`：PBKDF2→AES-CTR→HMAC→Store/Deflate→CRC；CTR 密钥流用 `CreateEncryptor`、计数器 little-endian 初值 1；0x9901 原始方法为 0 时回退外层 `Method`、CRC 为 0 时不校验），并支持基础 ZIP64（EOCD64/locator + 中央目录 extra `0x0001`）。不支持：数据描述符（Flags&8）的加密条目、Deflate64/BZip2/LZMA 等压缩方法。`ExtractZipAutoAsync` 固定用 `entries[0]` 验证密码，若第一条目未加密则会出现「密码永远错误」的逻辑缺陷（仍存在）。
 
 ### 7.6 内置 LZ4 帧解码（`Lz4.DecompressFrame`）
 
@@ -416,15 +416,16 @@ GitHub 仓库 `Cintser/HeyueGal.Toolbox`：源码、`ui-mock.html`、`promo.html
 - **宿主/演示双模式**：`IS_HOST = !!window.chrome?.webview`；`IS_HOST` 为假时（直接打开 `ui-mock.html` 或 index.html）各功能走内置演示逻辑。宿主模式下 `html[data-host="1"] .window{position:fixed;inset:0;border-radius:0}` 铺满窗口。
 - **主题**：CSS 变量按 `html[data-theme]` 切换：`night`（默认）、`yin`（合月紫）、`day`（昼白）、`custom`（自定义底图）。自定义背景：`customBg = {url,fx,fy,zoom}`，用 `<img class="custom-img">` + `transform: translate(px,py) scale(zoom)` 拖动/缩放，`custom-scrim` 为渐变暗化层（`rgba(12,16,26,.62)→.5`）；设置页裁切弹层固定 5:3 比例，应用后把裁剪结果（dataURL）随 `settings.save{customBg}` 存入 `settings.json`。
 - **关键组件**：
-  - 任务页：拖放区 + 任务卡列表（状态 chip、进度条、日志、层级列表、取消/打开目录按钮）；`task` 事件 → `applyTaskSnapshot`。
-  - 密码弹窗 `pwMask`：`askPassword` 事件 → 显示文件/层、输入框、`recoverBtn`（打开破解面板）。
+  - 任务页：拖放区 + 任务卡列表（状态 chip：进行中=accent / 已完成=ok / 已取消=muted / 失败=err，`failed` 且 `error==="已取消"` 判为已取消；进度条、日志、层级列表；`step-line` 当前步骤（running 取 `layers[last]` 的 Label·Detail）、`fail-line` 失败原因（failed 且 error≠已取消）、耗时（`taskTiming` 从首个快照计时到终态，显示在 `fmeta`）；取消任务→取消中…（`cancelPending` 集合保证重绘后仍保持禁用态）、已取消/失败可重试、已完成可打开目录）；`task` 事件 → `applyTaskSnapshot`。
+  - 批量预检 `batchMask`：`startTasks` 收到多个文件时打开（单文件仍直接开始）；每项用 `analyze.hex{offset:0,count:16}` 读 16 字节头与 `total` 大小，前端 `parseHeadHex/magicFmt/extFmt/fmtSize` 识别格式与大小；「全部开始」忽略勾选入队全部，「逐个选择」只入队已勾选项，「取消」不入队；`Escape` 也可关闭。
+  - 密码弹窗 `pwMask`：`askPassword` 事件 → `handleHostAskPassword` 设置标题（`pwChip` 加密类型：`pwEncLabel`；`pwSub` 文件名·格式·需要输入密码：`pwFmtLabel/setPwHeader`）；输入框内 `pwEye` 显隐切换、`pwPaste` 读剪贴板（失败降级提示 Ctrl+V）、`pwClear` 清空；密码未通过（`pwSubmitted` 记忆的 file/layer 再次收到 `askPassword`）显示 `pwFailActions`：重新输入 / 打开密码恢复 / 跳过此文件（等价 `password.answer{value:null}` → 任务已取消）；任务卡点取消时若 `hostPwPending` 则自动 `closeMask('pwMask')` 并复位；`recoverBtn` 打开破解面板。
   - 破解面板 `recMask`：页签 范围/长度/字典/选项；规则文本框、GPU 按钮等；`recStart` 收集选项调用 `pw.recover`；`recStop`/`recClose` 触发 `pw.recoverCancel`；`pw.progress` 更新提示行（次数、速率）。
-  - 分析页 `page-analyze`：顶栏（文件选择/示例 chip/模式切换/开始分析）、思维导图卡（`mind`、`mroot`、`mbranches`，`leaf` 按分支挂载）、结果卡、属性弹层（`file.props`）、16 进制查看（`analyze.hex`）。
+  - 分析页 `page-analyze`：顶栏（文件选择/示例 chip/模式切换/开始分析）、思维导图卡（`mind`、`mroot`、`mbranches`，`leaf` 按分支挂载）、结果卡、属性弹层（`file.props`）、16 进制查看（`analyze.hex`）。证据跳转：叶子 `.mleaf` 可点击（末尾 ↗）→ `jumpEvidence(branch)`：`head` 定位十六进制头部（偏移 0）、`tail` 定位最后一页、`ext` 打开文件属性（宿主 `file.props`；演示提示）、`rule` 跳 Wiki「疑难杂症」分类（`gotoWikiCategory`）、`concl` 聚焦结果卡；结果卡 `#resEvidence` 由 `renderEvidenceChips` 按本轮实际出现的分支生成依据 chips（文件头·十六进制 / 后缀与体积·属性 / 尾部结构·十六进制 / 规则匹配·Wiki）。
   - Wiki 页：分类侧栏、搜索框、同步按钮（`wiki.sync`）、正文 `#wcontent`（链接统一淡蓝 `--wlink`：暗色主题 `#9ec8ff`、昼白主题 `#3565d8`，用 `!important` 覆盖原站内联的深蓝 `rgb(57,100,254)`）；图片点击进入全屏预览 `imgMask`（半透明暗化 `rgba(10,14,22,.5)` + 右上角 38px 圆形关闭按钮 `#imgClose`，点遮罩或 Esc 也可关）。
   - 导航页 `page-nav`：原站布局重绘；`nv-grid` 卡片、星标评分（只读）、分类筛选、搜索、排序、列数；详情弹层 `nvDetailMask`。
   - 环境页、设置页（主题卡、比例锁定开关、输出目录选择、完成后动作循环切换、检查更新、更新源显示、自定义背景选择/清除）。
   - 关于弹层 `helpMask`：版本、访问官网、交流群入口 → `groupMask` 三张外链卡片（qm.qq.com）。
-  - 通用：`toast`、`openMask/closeMask`、`Escape` 批量关闭所有弹层、全局 `drop`/点击事件细节。
+  - 通用：`toast`、`openMask/closeMask`（`maskFocusBack` 记录触发元素，关闭后回退焦点）、`Escape` 分层关闭：`recMask`→`closeRecMask()`、`pwMask`→`dismissPw()`（有 `hostPwPending` 时按取消处理：复位并 `password.answer{value:null}`）、`dirMask`→`finishDir(null)`，其余（`batchMask/helpMask/cropMask/propMask/imgMask/nvDetailMask/groupMask`）逐个 `closeMask`；遮罩点击：`pwMask`=dismissPw、`recMask`=closeRecMask，其余弹层既有遮罩点击关闭；全局 `drop`/点击事件细节。
 - **卡片玻璃效果（当前实验值）**：`.card`（分析页三张卡、任务卡）与 `.nv-card` 使用 `background: color-mix(in srgb, var(--panel) 62%, transparent)` + `backdrop-filter: blur(14px) saturate(1.25)`。
 
 ---
@@ -453,7 +454,7 @@ dotnet publish src/HeyueGal.Toolbox -c Release -r win-x64 --self-contained true 
 
 - `resources.pak` 是在发布流程中把 `src/HeyueGal.Toolbox/tools/**`（以 `tools/` 前缀）与发布目录的 `wwwroot`（以 `wwwroot/` 前缀）打成的 ZIP（stored/deflate 均可，运行时用 `ZipFile.OpenRead` 遍历）。`resources.pak` 的生成与打包命令不在仓库脚本中，属于手工/流水线步骤。
 - 发布物组成：`HeyueGalToolbox.exe`、`resources.pak`（仅外部资源版）、`卸载工具.exe`（单文件，约 62 MB）、`D3DCompiler_47_cor3.dll`、`PenImc_cor3.dll`、`PresentationNative_cor3.dll`、`vcruntime140_cor3.dll`、`wpfgfx_cor3.dll`、`appfiles.txt`、`使用说明.txt`。
-- 打包分发包：把上述目录压成 `合月亭GAL工具箱-v1.0-win-x64.zip`（外部资源版约 153.0 MB），通过 GitHub Releases 发布（仓库 `Cintser/HeyueGal.Toolbox`，tag `v1.0`）。宣传页 `promo.html` 同步为仓库 `docs/index.html`。
+- 打包分发包：把上述目录压成 `合月亭GAL工具箱-v1.0-win-x64.zip`（外部资源版 zip 约 102.9 MB，解压后约 117.7 MB；`resources.pak` 154 条目解压约 54.7 MB），通过 GitHub Releases 发布（仓库 `Cintser/HeyueGal.Toolbox`，tag `v1.0`）。宣传页 `promo.html` 同步为仓库 `docs/index.html`。
 
 ### 13.3 Git 仓库说明
 
@@ -473,12 +474,13 @@ dotnet publish src/HeyueGal.Toolbox -c Release -r win-x64 --self-contained true 
 - 界面：无头 Chrome + 真实 CSS/标记渲染验证了弹窗结构、半透明卡片、Wiki 链接淡蓝、图片预览遮罩与关闭按钮（点击后 class 由 `mask show` 变为 `mask`）。
 - `dotnet build -c Debug` 通过（0 错误；已知 1 条既有警告 `Core.cs CS0219`）。
 - 阶段 A 加固验证：`HtmlSanitizer` 13 个恶意/边界用例全部通过，真实 Wiki 9 页清洗后 0 危险残留（图片 11、链接 56 保留并补 `target/rel`）；40 MB 零字节压缩（压缩比 1029 倍）被拒（`压缩比异常，疑似压缩炸弹`），正常 ZIP 正常解出；题库 CLI 回归仍为 `ok=8 fail=3`。
+- 内置 ZIP 扩展（2026-12-29 线程A，A1/A2）：WinZip AES 解包用 5 个 7z 样本（AES-128/192/256 的 Store+Deflate、ZipCrypto）全部解包成功，解出 `hello.txt`/`sub.bin` 与 7z 输出逐字节一致；ZIP64 基础支持用手工 ZIP64 样本（EOCD 哨兵 + locator + EOCD64 + CD extra）解包 2 条目成功，7z 普通 ZIP / ZipCrypto 加密 ZIP 正常；题库 CLI 回归 `ok=8 fail=3 total=11` 不变。
 
 **未验证 / 未做**
 - 外部资源版（`resources.pak`）在干净机器上的首次启动完整实测：代码路径已实现并编译通过，但「释放 → 自删 → 全功能可用」未做端到端干净环境回归；当前 GitHub Release v1.0 附件仍是旧的嵌入版产物。
 - GPU 模式真实跑通：本机无 `hashcat.exe`/未做驱动验证，仅验证了哈希提取与参数拼装；且目前只为 RAR5 自动提取哈希，ZIP 的 `$zip2$/$pkzip2$` 只能靠外部提供哈希文件（前端已去掉该入口 → 实际等价于仅 RAR5 可用）。
 - RAR 字典恢复的真实命中率/速率仅做了小规模试验（内置 147 条词表未命中 `level6.rar`）。
-- WinZip AES 的**解密解包**未实现（只做密码校验）。
+- ~~WinZip AES 的**解密解包**未实现（只做密码校验）。~~ 已实现（2026-12-29 A1）；**仍未验证**：>4 GB 真实大文件与 AES 加密的 ZIP64 组合样本（磁盘空间不足未生成）、GUI 实机。
 - 未在多种分辨率/DPI、多显示器、Windows 10（DWM 圆角回退）上做系统回归；未做长时间大文件（>2 分钟 7z 超时）压力测试。
 - 未做代码签名；无自动化单测/集成测试工程，`--cli` 是唯一的回归入口。
 
@@ -498,7 +500,7 @@ dotnet publish src/HeyueGal.Toolbox -c Release -r win-x64 --self-contained true 
 7. **`open.archpr` 宿主动作与 `F:\备用工具\ARCHPR.exe` 兜底路径**为遗留代码，前端无入口，可清理。
 
 ### B. 正确性 / 功能边界
-1. 内置 ZIP：只支持 Store/Deflate 且非数据描述符（`Flags&8` 拒绝）的 ZipCrypto 解包；WinZip AES 无解密输出；ZIP64 未完整支持（使用 UInt32 偏移/大小字段，大文件可能失败）；加密 ZIP 用 `entries[0]` 验证密码，首条目未加密时必然失败。
+1. 内置 ZIP：支持 Store/Deflate 的 ZipCrypto 与 WinZip AES（AE-1/AE-2，2026-12-29 A1）解包；ZIP64 基础支持（EOCD64/locator/CD extra，2026-12-29 A2；>4 GB 真实大文件与 AES+ZIP64 组合未实测）；数据描述符（`Flags&8`）条目仍拒绝；加密 ZIP 用 `entries[0]` 验证密码，首条目未加密时必然失败。
 2. `RecurseAsync` 只扫描输出目录顶层，不进入子目录；嵌在子目录内的压缩包不会自动展开（需二次拖入）；深度上限 5。
 3. `TryCombineVolumes` 忽略 `startIndex`，强制要求 `.001` / `.part1.rar` 存在；不识别 `.r00` 旧式分卷、`.z01`。
 4. `TryExternalAsync` 超时固定 2 分钟，对大型 RAR/7z 偏短，超时直接杀进程。
@@ -514,7 +516,7 @@ dotnet publish src/HeyueGal.Toolbox -c Release -r win-x64 --self-contained true 
 1. 无单元测试/集成测试工程；唯一自动化是 `--cli`（依赖外部题库目录）。无 CI 配置。
 2. 第三方二进制为预编译产物（7z、ssefenc.jar + JNI、jlink JRE），仓库不含其源码与构建脚本；需核对 7-Zip（含 unRAR 限制）与 ssefenc 的许可证随包分发合规性（`tools/ssefenc/LICENSE.txt`、`THIRD-PARTY-NOTICES.txt` 已有）。
 3. 自包含单文件发布会在首次运行时解压到 `%TEMP%\.net`（.NET 行为），与外部资源版「释放后自删」并存时需在文档/说明中写清。
-4. 宣传页中的体积数据（下载包/解压后/首次启动释放）与外部资源版实际产物有出入（实际 exe 64 MB + pak 36.5 MB，首次启动后 AppData 约 55 MB），需在发布前校准。
+4. 宣传页体积数据已按最新外部资源版产物校准（2026-12-30 线程B·B5）：下载包 zip 102.9 MB → 页面「103 MB」；解压后 117.7 MB → 「118 MB」；首次启动释放 `resources.pak`（154 条目，解压 54.7 MB）→「约 55 MB」（与实测一致）；产物构成不变（exe 64.0 MB + pak 36.5 MB + 其他 dll 约 8 MB + 卸载工具 9.2 MB）。
 5. 版本号在两处硬编码（`MainWindow init` 返回 `version="1.0"`、`UpdateCheckAsync` 的 `current="1.0"`），升级时容易漏改；应从程序集版本读取。
 
 ---

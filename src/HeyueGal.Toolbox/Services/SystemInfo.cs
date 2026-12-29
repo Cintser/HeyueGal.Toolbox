@@ -67,7 +67,7 @@ public static class SystemInfo
             }
         }
         catch { }
-        try { Add("app", "v1.0 dir=" + AppContext.BaseDirectory); } catch { }
+        try { Add("app", "v" + AppInfo.Version + " dir=" + AppContext.BaseDirectory); } catch { }
         try { Add("appdata", AppPaths.DataDir); } catch { }
         try { Add("webview2", Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString()); } catch { Add("webview2", "未检测到"); }
         try { Add("display", System.Windows.SystemParameters.PrimaryScreenWidth + "x" + System.Windows.SystemParameters.PrimaryScreenHeight); } catch { }

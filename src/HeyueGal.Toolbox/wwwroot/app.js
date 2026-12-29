@@ -51,6 +51,7 @@ function go(name) {
   navs.forEach(n => n.classList.toggle('active', n.dataset.page === name));
   pill.style.transform = 'translateY(' + (pageIds[name] * 66) + 'px)';
   if (name === 'nav') loadNav();
+  if (name === 'settings') refreshDataStatus();
 }
 navs.forEach(n => n.addEventListener('click', () => go(n.dataset.page)));
 document.getElementById('gearBtn').addEventListener('click', () => go('settings'));
@@ -62,13 +63,41 @@ function toast(text) {
   document.getElementById('toasts').appendChild(t);
   setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 240); }, 2400);
 }
-function openMask(id) { document.getElementById(id).classList.add('show'); }
-function closeMask(id) { document.getElementById(id).classList.remove('show'); }
+const maskFocusBack = new Map();
+function openMask(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!el.classList.contains('show')) {
+    const a = document.activeElement;
+    if (a && a !== document.body && a.closest && !a.closest('.mask')) maskFocusBack.set(id, a);
+  }
+  el.classList.add('show');
+}
+function closeMask(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const was = el.classList.contains('show');
+  el.classList.remove('show');
+  if (!was) return;
+  const back = maskFocusBack.get(id);
+  maskFocusBack.delete(id);
+  if (back && document.contains(back)) { try { back.focus(); } catch (e) { } }
+}
 
 document.getElementById('helpBtn').addEventListener('click', () => openMask('helpMask'));
 document.getElementById('joinGroupBtn').addEventListener('click', e => { e.stopPropagation(); closeMask('helpMask'); openMask('groupMask'); });
+document.getElementById('guideBtn').addEventListener('click', e => { e.stopPropagation(); closeMask('helpMask'); openMask('guideMask'); });
+document.getElementById('guideClose').addEventListener('click', () => closeMask('guideMask'));
+document.getElementById('guideMask').addEventListener('click', e => { if (e.target.id === 'guideMask') closeMask('guideMask'); });
 document.getElementById('groupMask').addEventListener('click', e => { if (e.target.id === 'groupMask') closeMask('groupMask'); });
 document.getElementById('helpMask').addEventListener('click', e => { if (e.target.id === 'helpMask') closeMask('helpMask'); });
+document.getElementById('announceMask').addEventListener('click', e => { if (e.target.id === 'announceMask') closeMask('announceMask'); });
+document.getElementById('annClose').addEventListener('click', () => {
+  const title = document.getElementById('annTitle');
+  const id = title && title.dataset ? title.dataset.annId : '';
+  if (id) { try { localStorage.setItem('hy_announce_seen_id', id); } catch (e) { } }
+  closeMask('announceMask');
+});
 
 const updPop = document.getElementById('updatePop');
 let updateInfo = null;
@@ -264,6 +293,58 @@ document.getElementById('lockToggle').addEventListener('click', function () {
   }
 });
 
+const RESET_DEFAULTS = {
+  theme: 'night', aspectLocked: true, outputDir: '', rememberPassword: true, autoCheckUpdate: true, autoSyncWiki: true,
+  updateRepo: 'Cintser/HeyueGal.Toolbox', customBg: '', afterAction: '仅通知', bgBrightness: 38, cardBrightness: 38, cardBlur: 70
+};
+function applyResetDefaults() {
+  const d = RESET_DEFAULTS;
+  customBg.url = ''; customBg.fx = 0; customBg.fy = 0; customBg.zoom = 1;
+  const sw = document.getElementById('customSw');
+  if (sw) { sw.classList.remove('has'); sw.style.backgroundImage = ''; }
+  const cimg = document.getElementById('customImg');
+  if (cimg) cimg.removeAttribute('src');
+  setTheme(d.theme);
+  applyLookSettings(d.bgBrightness, d.cardBrightness, d.cardBlur);
+  outputDir = d.outputDir;
+  updateDirUI();
+  document.getElementById('doneActionVal').textContent = d.afterAction;
+  document.getElementById('repoVal').textContent = d.updateRepo;
+  document.getElementById('lockToggle').classList.toggle('on', d.aspectLocked);
+  if (!IS_HOST) win.classList.toggle('free', !d.aspectLocked);
+  const tg = document.querySelectorAll('[data-toggle]');
+  if (tg[0]) tg[0].classList.toggle('on', d.rememberPassword);
+  if (tg[1]) tg[1].classList.toggle('on', d.autoCheckUpdate);
+  if (tg[2]) tg[2].classList.toggle('on', d.autoSyncWiki);
+  if (IS_HOST) callHost('settings.save', {
+    theme: d.theme, aspectLocked: d.aspectLocked, outputDir: d.outputDir, rememberPassword: d.rememberPassword,
+    autoCheckUpdate: d.autoCheckUpdate, autoSyncWiki: d.autoSyncWiki, updateRepo: d.updateRepo,
+    customBg: d.customBg, afterAction: d.afterAction, bgBrightness: d.bgBrightness, cardBrightness: d.cardBrightness, cardBlur: d.cardBlur
+  }).catch(() => { });
+  toast('已恢复默认设置');
+}
+let resetArmedAt = 0;
+document.getElementById('resetSettingsBtn').addEventListener('click', function () {
+  const now = Date.now();
+  if (now - resetArmedAt < 3000) {
+    resetArmedAt = 0;
+    this.textContent = '恢复默认';
+    this.classList.remove('armed');
+    applyResetDefaults();
+    return;
+  }
+  resetArmedAt = now;
+  this.textContent = '再点一次确认';
+  this.classList.add('armed');
+  setTimeout(() => {
+    if (Date.now() - resetArmedAt >= 2900) {
+      resetArmedAt = 0;
+      this.textContent = '恢复默认';
+      this.classList.remove('armed');
+    }
+  }, 3100);
+});
+
 let outputDir = '';
 const dirVal = document.getElementById('dirVal');
 let dirResolve = null;
@@ -354,6 +435,45 @@ function setStage(i, state, text, pct, log) {
 }
 
 let hostPwPending = false;
+let hostPwFile = '';
+let hostPwLayer = '';
+let pwSubmitted = null;
+const PW_EYE_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="m4 4 16 16"/></svg>';
+const PW_EYE_ON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+function setPwVisible(show) {
+  const i = document.getElementById('pwInput');
+  const b = document.getElementById('pwEye');
+  i.type = show ? 'text' : 'password';
+  b.innerHTML = show ? PW_EYE_ON : PW_EYE_OFF;
+  b.title = show ? '隐藏密码' : '显示密码';
+  b.classList.toggle('on', show);
+}
+function resetPwInput() {
+  document.getElementById('pwInput').value = '';
+  setPwVisible(false);
+}
+function pwEncLabel(layer) {
+  const s = String(layer || '');
+  if (s.indexOf('ZIP') >= 0) return 'ZIP 加密';
+  if (s.indexOf('RAR') >= 0) return 'RAR 加密';
+  if (s.indexOf('ENC') >= 0) return 'ENC 加密 · S.S.E.';
+  return s || '加密层';
+}
+function pwFmtLabel(file, layer) {
+  const ext = ((/\.([A-Za-z0-9]+)$/.exec(file || '') || [])[1] || '').toLowerCase();
+  const map = { zip: 'ZIP', rar: 'RAR', '7z': '7z', tar: 'TAR', gz: 'GZIP', tgz: 'GZIP', bz2: 'BZIP2', xz: 'XZ', zst: 'ZSTD', lz4: 'LZ4', enc: 'ENC', iso: 'ISO', png: 'PNG', jpg: 'JPEG', jpeg: 'JPEG', webp: 'WEBP', bmp: 'BMP', gif: 'GIF' };
+  if (map[ext]) return map[ext];
+  const s = String(layer || '');
+  if (s.indexOf('ZIP') >= 0) return 'ZIP';
+  if (s.indexOf('RAR') >= 0) return 'RAR';
+  if (s.indexOf('ENC') >= 0) return 'ENC';
+  return '未知格式';
+}
+function setPwHeader(file, layer) {
+  const chip = document.getElementById('pwChip');
+  if (chip) chip.textContent = pwEncLabel(layer);
+  updPwSub((file || '当前文件') + ' · ' + pwFmtLabel(file, layer) + ' · 需要输入密码');
+}
 
 function askPasswordBrowser() {
   return new Promise(resolve => {
@@ -361,8 +481,11 @@ function askPasswordBrowser() {
     const input = document.getElementById('pwInput');
     const hint = document.getElementById('pwHint');
     document.getElementById('attempts').style.display = '';
+    document.getElementById('pwFailActions').style.display = 'none';
+    document.getElementById('pwChip').textContent = 'ENC 加密 · S.S.E.';
+    resetPwInput();
     updPwSub('CLANNAD_FULL.7z → 第 1 层 / 共 4 层 · 优先解密');
-    input.value = ''; hint.textContent = '';
+    hint.textContent = '';
     openMask('pwMask');
     setTimeout(() => input.focus(), 120);
     function cleanup() {
@@ -407,17 +530,64 @@ document.getElementById('pwOk').addEventListener('click', () => {
   }
   const v = input.value;
   hostPwPending = false;
+  pwSubmitted = { file: hostPwFile, layer: hostPwLayer };
   closeMask('pwMask');
   callHost('password.answer', { value: v }).catch(() => {});
 });
-document.getElementById('pwCancel').addEventListener('click', () => {
-  if (!hostPwPending) return;
-  hostPwPending = false;
-  closeMask('pwMask');
-  callHost('password.answer', { value: null }).catch(() => {});
-});
+function dismissPw() {
+  if (hostPwPending) {
+    hostPwPending = false;
+    pwSubmitted = null;
+    closeMask('pwMask');
+    callHost('password.answer', { value: null }).catch(() => {});
+  } else {
+    closeMask('pwMask');
+  }
+}
+document.getElementById('pwCancel').addEventListener('click', dismissPw);
+document.getElementById('pwMask').addEventListener('click', e => { if (e.target.id === 'pwMask') dismissPw(); });
 document.getElementById('pwInput').addEventListener('keydown', e => {
   if (e.key === 'Enter' && hostPwPending) document.getElementById('pwOk').click();
+});
+document.getElementById('pwEye').addEventListener('click', () => {
+  const i = document.getElementById('pwInput');
+  setPwVisible(i.type === 'password');
+  i.focus();
+});
+document.getElementById('pwPaste').addEventListener('click', async () => {
+  const i = document.getElementById('pwInput');
+  if (!navigator.clipboard || !navigator.clipboard.readText) {
+    toast('无法读取剪贴板，请按 Ctrl+V 粘贴');
+    i.focus();
+    return;
+  }
+  try {
+    const t = await navigator.clipboard.readText();
+    if (t) i.value = t.trim();
+    i.focus();
+  } catch (e) {
+    toast('无法读取剪贴板，请按 Ctrl+V 粘贴');
+    i.focus();
+  }
+});
+document.getElementById('pwClear').addEventListener('click', () => {
+  const i = document.getElementById('pwInput');
+  i.value = '';
+  i.focus();
+});
+document.getElementById('pwRetryBtn').addEventListener('click', () => {
+  document.getElementById('pwFailActions').style.display = 'none';
+  document.getElementById('pwHint').textContent = '';
+  resetPwInput();
+  document.getElementById('pwInput').focus();
+});
+document.getElementById('pwRecover2Btn').addEventListener('click', () => {
+  document.getElementById('recoverBtn').click();
+});
+document.getElementById('pwSkipBtn').addEventListener('click', () => {
+  if (!hostPwPending) { closeMask('pwMask'); return; }
+  dismissPw();
+  toast('已跳过此文件');
 });
 
 let hostPwPath = '';
@@ -502,10 +672,12 @@ document.getElementById('doneActionBtn').addEventListener('click', () => {
   el.textContent = doneActions[i];
   if (IS_HOST) callHost('settings.save', { afterAction: doneActions[i] }).catch(() => { });
 });
-document.getElementById('recClose').addEventListener('click', () => {
+function closeRecMask() {
   if (recBusy) callHost('pw.recoverCancel').catch(() => { });
   closeMask('recMask');
-});
+}
+document.getElementById('recClose').addEventListener('click', closeRecMask);
+document.getElementById('recMask').addEventListener('click', e => { if (e.target.id === 'recMask') closeRecMask(); });
 document.getElementById('recStop').addEventListener('click', () => {
   if (recBusy) callHost('pw.recoverCancel').catch(() => { });
 });
@@ -567,30 +739,45 @@ document.getElementById('recStart').addEventListener('click', async () => {
 function handleHostAskPassword(d) {
   hostPwPending = true;
   hostPwPath = d.path || '';
+  hostPwFile = d.file || '';
+  hostPwLayer = d.layer || '';
+  const retry = !!(pwSubmitted && pwSubmitted.file === hostPwFile && pwSubmitted.layer === hostPwLayer);
+  pwSubmitted = null;
   const rb = document.getElementById('recoverBtn');
   if (rb) rb.style.display = d.path ? '' : 'none';
-  const ph = document.getElementById('pwHint');
-  if (ph) { ph.textContent = ''; ph.style.color = 'var(--err)'; }
   document.getElementById('attempts').style.display = 'none';
-  const chip = document.querySelector('#pwModal .layer-chip');
-  if (chip) chip.textContent = (d.layer || 'ENC') + ' · 加密层';
-  updPwSub(d.file + ' → 需要输入密码');
-  document.getElementById('pwInput').value = '';
-  document.getElementById('pwHint').textContent = '';
+  setPwHeader(hostPwFile, hostPwLayer);
+  resetPwInput();
+  const ph = document.getElementById('pwHint');
+  if (ph) { ph.textContent = retry ? '密码不正确，请重新输入' : ''; ph.style.color = 'var(--err)'; }
+  document.getElementById('pwFailActions').style.display = retry ? 'flex' : 'none';
   openMask('pwMask');
   setTimeout(() => document.getElementById('pwInput').focus(), 120);
 }
 
+const cancelPending = new Set();
+const taskTiming = new Map();
+function fmtDur(ms) {
+  const s = Math.max(0, ms) / 1000;
+  if (s < 60) return s.toFixed(1) + 's';
+  return Math.floor(s / 60) + 'm ' + Math.round(s % 60) + 's';
+}
+function taskState(t) {
+  if (t.status === 'done') return { text: '已完成', cls: 'done-chip' };
+  if (t.status === 'failed' && t.error === '已取消') return { text: '已取消', cls: 'done-chip mute' };
+  if (t.status === 'failed') return { text: '失败', cls: 'done-chip err' };
+  return { text: '进行中', cls: 'done-chip run' };
+}
 function renderTaskCard(t) {
   const card = document.createElement('div');
   card.className = 'card';
-  const cancelled = t.status === 'failed' && t.error === '已取消';
-  const statusText = t.status === 'done' ? '已完成' : cancelled ? '已取消' : t.status === 'failed' ? '失败' : '进行中';
-  const chipCls = t.status === 'done' ? 'done-chip' : 'done-chip warn';
+  const st = taskState(t);
   const head = document.createElement('div');
   head.className = 'card-head';
-  head.innerHTML = '<div class="fname"></div><span class="' + chipCls + '">' + statusText + '</span>' +
-    '<div class="fmeta">' + (t.layers ? t.layers.length : 0) + ' 层 · ' + (t.progress || 0) + '%</div>';
+  const tm = taskTiming.get(t.id);
+  const durText = tm && tm.end ? ' · 耗时 ' + fmtDur(tm.end - tm.start) : '';
+  head.innerHTML = '<div class="fname"></div><span class="' + st.cls + '">' + st.text + '</span>' +
+    '<div class="fmeta">' + (t.layers ? t.layers.length : 0) + ' 层 · ' + (t.progress || 0) + '%' + durText + '</div>';
   head.querySelector('.fname').textContent = t.file;
   const actions = document.createElement('div');
   actions.className = 'card-actions';
@@ -609,11 +796,17 @@ function renderTaskCard(t) {
   }
   if (t.status === 'running') {
     const b = document.createElement('button');
-    b.className = 'btn sm ghost'; b.textContent = '取消任务';
+    b.className = 'btn sm ghost';
+    const pending = cancelPending.has(t.id);
+    b.textContent = pending ? '取消中…' : '取消任务';
+    b.disabled = pending;
     b.addEventListener('click', () => {
+      if (cancelPending.has(t.id)) return;
+      cancelPending.add(t.id);
       b.disabled = true;
       b.textContent = '取消中…';
-      callHost('task.cancel', { id: t.id }).catch(e => { b.disabled = false; b.textContent = '取消任务'; toast(e.message); });
+      if (hostPwPending) { hostPwPending = false; pwSubmitted = null; closeMask('pwMask'); }
+      callHost('task.cancel', { id: t.id }).catch(e => { cancelPending.delete(t.id); b.disabled = false; b.textContent = '取消任务'; toast(e.message); });
     });
     actions.appendChild(b);
   }
@@ -652,6 +845,22 @@ function renderTaskCard(t) {
     pr.innerHTML = '<i style="width:' + (t.progress || 0) + '%"></i>';
     card.appendChild(pr);
   }
+  const curLayers = t.layers || [];
+  if (t.status === 'running' && curLayers.length) {
+    const last = curLayers[curLayers.length - 1];
+    const step = document.createElement('div');
+    step.className = 'step-line';
+    step.innerHTML = '<b>当前步骤</b>';
+    step.appendChild(document.createTextNode(last.label + (last.detail ? ' · ' + last.detail : '')));
+    card.appendChild(step);
+  }
+  if (t.status === 'failed' && t.error && t.error !== '已取消') {
+    const fl = document.createElement('div');
+    fl.className = 'fail-line';
+    fl.innerHTML = '<b>失败原因</b>';
+    fl.appendChild(document.createTextNode(t.error));
+    card.appendChild(fl);
+  }
   const log = document.createElement('div');
   log.className = 'log-line';
   log.textContent = t.log || '等待处理…';
@@ -661,14 +870,118 @@ function renderTaskCard(t) {
 
 const hostTasks = new Map();
 function applyTaskSnapshot(t) {
+  if (t.status !== 'running') cancelPending.delete(t.id);
+  const now = Date.now();
+  let tm = taskTiming.get(t.id);
+  if (!tm) { tm = { start: now, end: 0 }; taskTiming.set(t.id, tm); }
+  if (t.status !== 'running' && !tm.end) tm.end = now;
   hostTasks.set(t.id, t);
   const box = document.getElementById('taskList');
   box.innerHTML = '';
   [...hostTasks.values()].reverse().forEach(item => box.appendChild(renderTaskCard(item)));
 }
 
+function baseNameOf(p) { return String(p || '').split(/[\\/]/).pop() || String(p || ''); }
+function fmtSize(n) {
+  if (n == null || isNaN(n)) return '—';
+  if (n < 1024) return n + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB'];
+  let v = n, i = -1;
+  do { v /= 1024; i++; } while (v >= 1024 && i < u.length - 1);
+  return (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' ' + u[i];
+}
+function parseHeadHex(dump) {
+  if (!dump) return [];
+  const line = String(dump).split('\n')[0] || '';
+  const bar = line.indexOf('|');
+  const hexPart = bar >= 0 ? line.slice(0, bar) : line;
+  const out = [];
+  hexPart.trim().split(/\s+/).slice(1).forEach(p => { if (out.length < 16 && /^[0-9A-Fa-f]{2}$/.test(p)) out.push(parseInt(p, 16)); });
+  return out;
+}
+function magicFmt(b) {
+  if (!b || b.length < 2) return '';
+  const a = n => String.fromCharCode.apply(null, b.slice(0, n));
+  if (b.length >= 5 && a(5) === 'SSEFE') return 'ENC';
+  if (b.length >= 4 && (a(4) === 'ENC1' || a(4) === 'ENC0')) return 'ENC';
+  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47 && b[4] === 0x0D && b[5] === 0x0A && b[6] === 0x1A && b[7] === 0x0A) return 'PNG';
+  if (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'JPEG';
+  if (b.length >= 6 && (a(6) === 'GIF87a' || a(6) === 'GIF89a')) return 'GIF';
+  if (b[0] === 0x42 && b[1] === 0x4D) return 'BMP';
+  if (b.length >= 12 && a(4) === 'RIFF' && String.fromCharCode.apply(null, b.slice(8, 12)) === 'WEBP') return 'WEBP';
+  if (b.length >= 8 && b[0] === 0xD0 && b[1] === 0xCF && b[2] === 0x11 && b[3] === 0xE0 && b[4] === 0xA1 && b[5] === 0xB1 && b[6] === 0x1A && b[7] === 0xE1) return 'OLE 复合文档';
+  if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4B && (b[2] === 3 || b[2] === 5) && (b[3] === 4 || b[3] === 6)) return 'ZIP';
+  if (b.length >= 6 && a(6) === 'Rar!\x1A\x07') return (b.length >= 7 && b[6] === 1) ? 'RAR5' : 'RAR4';
+  if (b.length >= 4 && b[0] === 0x37 && b[1] === 0x7A && b[2] === 0xBC && b[3] === 0xAF) return '7z';
+  if (b[0] === 0x1F && b[1] === 0x8B) return 'GZIP';
+  if (b.length >= 3 && a(3) === 'BZh') return 'BZIP2';
+  if (b.length >= 6 && b[0] === 0xFD && b[1] === 0x37 && b[2] === 0x7A && b[3] === 0x58 && b[4] === 0x5A && b[5] === 0x00) return 'XZ';
+  if (b.length >= 4 && b[0] === 0x28 && b[1] === 0xB5 && b[2] === 0x2F && b[3] === 0xFD) return 'ZSTD';
+  if (b.length >= 4 && b[0] === 0x04 && b[1] === 0x22 && b[2] === 0x4D && b[3] === 0x18) return 'LZ4';
+  if (b[0] === 0x4D && b[1] === 0x5A) return 'PE 可执行';
+  return '';
+}
+function extFmt(name) {
+  const ext = ((/\.([A-Za-z0-9]+)$/.exec(name || '') || [])[1] || '').toLowerCase();
+  const map = { zip: 'ZIP', rar: 'RAR', '7z': '7z', tar: 'TAR', gz: 'GZIP', tgz: 'GZIP', bz2: 'BZIP2', xz: 'XZ', txz: 'XZ', zst: 'ZSTD', lz4: 'LZ4', enc: 'ENC', iso: 'ISO', png: 'PNG', jpg: 'JPEG', jpeg: 'JPEG', gif: 'GIF', bmp: 'BMP', webp: 'WEBP', exe: 'PE 可执行' };
+  return map[ext] || '';
+}
+function probeBatchFile(path) {
+  if (!IS_HOST) return Promise.resolve({ label: extFmt(baseNameOf(path)) || '未知格式', size: null });
+  return callHost('analyze.hex', { path, offset: 0, count: 16 }).then(res => {
+    const magic = magicFmt(parseHeadHex(res && res.dump));
+    return { label: magic || extFmt(baseNameOf(path)) || '未知格式', size: (res && typeof res.total === 'number') ? res.total : null };
+  }).catch(() => ({ label: '无法读取', size: null }));
+}
+let batchPaths = [];
+function openBatchMask(paths) {
+  batchPaths = paths.slice();
+  const list = document.getElementById('batchList');
+  document.getElementById('batchCount').textContent = paths.length + ' 个文件';
+  list.innerHTML = '';
+  paths.forEach(p => {
+    const item = document.createElement('div');
+    item.className = 'batch-item';
+    item.title = p;
+    item.innerHTML = '<i class="on"></i><span class="batch-name"></span><span class="batch-fmt">识别中…</span><span class="batch-size">—</span>';
+    item.querySelector('.batch-name').textContent = baseNameOf(p);
+    item.addEventListener('click', () => item.querySelector('i').classList.toggle('on'));
+    list.appendChild(item);
+    probeBatchFile(p).then(info => {
+      const fmt = item.querySelector('.batch-fmt');
+      fmt.textContent = info.label;
+      if (info.label === '未知格式' || info.label === '无法读取') fmt.classList.add('unknown');
+      item.querySelector('.batch-size').textContent = fmtSize(info.size);
+    });
+  });
+  openMask('batchMask');
+}
+function batchSelected() {
+  return [...document.querySelectorAll('#batchList .batch-item')]
+    .filter(it => it.querySelector('i').classList.contains('on'))
+    .map(it => it.title);
+}
+document.getElementById('batchCancel').addEventListener('click', () => closeMask('batchMask'));
+document.getElementById('batchMask').addEventListener('click', e => { if (e.target.id === 'batchMask') closeMask('batchMask'); });
+document.getElementById('batchAll').addEventListener('click', () => {
+  const all = batchPaths;
+  closeMask('batchMask');
+  if (all.length) beginTasks(all);
+});
+document.getElementById('batchPick').addEventListener('click', () => {
+  const sel = batchSelected();
+  if (!sel.length) { toast('请至少勾选一个文件'); return; }
+  closeMask('batchMask');
+  beginTasks(sel);
+});
+
 async function startTasks(paths) {
   if (!paths || !paths.length) return;
+  if (paths.length === 1) { await beginTasks(paths); return; }
+  openBatchMask(paths);
+}
+
+async function beginTasks(paths) {
   for (const p of paths) {
     if (!outputDir) {
       const chosen = await openDirModal();
@@ -697,11 +1010,11 @@ async function runDemo() {
   setStage(0, 'run', '等待密码', 25, '等待输入密码…');
   const ok = await askPasswordBrowser();
   if (!ok) {
-    setStage(0, 'fail', '等待密码', 25, '已取消输入，任务暂停在 ENC 层');
+    setStage(0, 'fail', '等待密码', 25, '任务已取消');
     running = false;
     document.getElementById('demoRetry').style.display = 'inline-flex';
-    logEl.textContent = '已取消输入，任务暂停在 ENC 层';
-    toast('已暂停：等待密码');
+    logEl.textContent = '任务已取消';
+    toast('任务已取消');
     return;
   }
   setStage(0, 'done', '已解密', 30, 'ENC 解密完成 → 露出 7z 归档（3 个分卷）');
@@ -814,6 +1127,7 @@ function resetAnView() {
   anResult.classList.remove('show');
   anAsk.classList.remove('show');
   anState.resolver = null;
+  document.getElementById('resEvidence').innerHTML = '';
 }
 function selectAnFile(key) {
   cancelAnalysis();
@@ -848,6 +1162,8 @@ function addLeaf(key, text) {
   const leaf = document.createElement('div');
   leaf.className = 'mleaf';
   leaf.textContent = text;
+  leaf.title = key === 'ext' ? '点击查看文件属性' : key === 'rule' ? '点击打开规则库（Wiki）' : key === 'concl' ? '点击查看分析结果' : '点击查看十六进制依据';
+  leaf.addEventListener('click', () => jumpEvidence(key));
   br.querySelector('.mleaves').appendChild(leaf);
   const mind = document.getElementById('mind');
   mind.scrollTop = mind.scrollHeight;
@@ -863,10 +1179,87 @@ function askContinue(text) {
 function finishAnalysis(text) {
   setAnStatus('分析完成', 'ok');
   document.getElementById('resText').textContent = text;
+  renderEvidenceChips();
   anResult.classList.add('show');
   anState.running = false;
   anRunBtn.disabled = false;
   anRunBtn.textContent = '重新分析';
+}
+const EV_LABELS = { head: '文件头 · 十六进制', ext: '后缀与体积 · 属性', tail: '尾部结构 · 十六进制', rule: '规则匹配 · Wiki' };
+function renderEvidenceChips() {
+  const box = document.getElementById('resEvidence');
+  if (!box) return;
+  box.innerHTML = '';
+  const have = [...anBranches.querySelectorAll('.mbranch')].map(b => b.dataset.b);
+  const keys = ['head', 'ext', 'tail', 'rule'].filter(k => have.indexOf(k) >= 0);
+  if (!keys.length) return;
+  const tip = document.createElement('span');
+  tip.className = 'res-ev-tip';
+  tip.textContent = '查看依据：';
+  box.appendChild(tip);
+  keys.forEach(k => {
+    const b = document.createElement('button');
+    b.className = 'res-chip';
+    b.type = 'button';
+    b.dataset.ev = k;
+    b.textContent = EV_LABELS[k];
+    b.title = '点击跳转到对应依据 / 入口';
+    b.addEventListener('click', () => jumpEvidence(k));
+    box.appendChild(b);
+  });
+}
+function gotoWikiCategory(keyword) {
+  const cats = [...document.querySelectorAll('#wcats .wcat')];
+  const idx = cats.findIndex(c => c.textContent.indexOf(keyword) >= 0);
+  if (idx < 0) return false;
+  go('wiki');
+  cats[idx].click();
+  return true;
+}
+async function openHexEvidence(where) {
+  const w = document.getElementById('hexWrap');
+  const pre = document.getElementById('hexdump');
+  if (!w || !pre) return;
+  if (IS_HOST) {
+    if (!anState.path) { toast('请先选择文件'); return; }
+    try {
+      if (where === 'tail') {
+        const probe = await callHost('analyze.hex', { path: anState.path, offset: 0, count: 16 });
+        const total = (probe && probe.total) || 0;
+        const last = Math.max(0, Math.floor(Math.max(0, total - 1) / hexState.page) * hexState.page);
+        await loadHexPage(last);
+      } else {
+        await loadHexPage(0);
+      }
+      anManual.classList.add('show');
+      w.classList.add('show');
+      pre.scrollTop = where === 'tail' ? pre.scrollHeight : 0;
+      toast(where === 'tail' ? '已定位到文件尾部（最后一页）' : '已定位到文件头（偏移 0）');
+    } catch (e) {
+      toast('读取十六进制失败：' + e.message);
+    }
+    return;
+  }
+  if (!pre.textContent) pre.textContent = sampleHex();
+  anManual.classList.add('show');
+  w.classList.add('show');
+  pre.scrollTop = where === 'tail' ? pre.scrollHeight : 0;
+  toast(where === 'tail' ? '已定位到文件尾部（演示）' : '已定位到文件头（演示）');
+}
+function jumpEvidence(kind) {
+  if (kind === 'head' || kind === 'tail') { openHexEvidence(kind); return; }
+  if (kind === 'ext') {
+    if (IS_HOST) document.getElementById('anFileBox').click();
+    else toast('文件属性（演示）');
+    return;
+  }
+  if (kind === 'rule') {
+    if (!gotoWikiCategory('疑难')) toast('未找到对应的规则条目');
+    return;
+  }
+  if (kind === 'concl') {
+    anResult.scrollIntoView({ block: 'nearest' });
+  }
 }
 async function runAnalysis() {
   if (anState.running) return;
@@ -895,7 +1288,7 @@ async function runAnalysis() {
     }
     return;
   }
-  if (!anState.key) { toast('请先选择示例文件'); return; }
+  if (!anState.key) { toast('请先选择文件'); return; }
   const my = ++anState.runId;
   anState.running = true;
   anRunBtn.disabled = true;
@@ -980,10 +1373,36 @@ document.getElementById('resGo').addEventListener('click', () => {
   go('tasks');
   if (IS_HOST && p) startTasks([p]);
 });
+function copyText(text, okMsg) {
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      if (ok) { toast(okMsg); return; }
+    } catch (e) { }
+    toast('复制失败：请手动选择文本复制');
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => toast(okMsg)).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+document.getElementById('resCopyConcl').addEventListener('click', () => {
+  const txt = document.getElementById('resText').textContent;
+  if (!txt) { toast('暂无可复制的结论'); return; }
+  copyText(txt, '已复制结论');
+});
 document.getElementById('resCopy').addEventListener('click', () => {
   const txt = document.getElementById('resText').textContent;
-  if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => { });
-  toast('已复制分析报告');
+  copyText(txt, '已复制分析报告');
 });
 const hexState = { offset: 0, total: 0, page: 512 };
 function renderHexInfo() {
@@ -1153,14 +1572,28 @@ document.getElementById('syncBtn').addEventListener('click', async function () {
 
 document.querySelectorAll('.wcat').forEach(c => c.addEventListener('click', () => {
   if (IS_HOST) return;
+  const si = document.getElementById('wikiSearch');
+  if (si && si.value) si.value = '';
+  wikiSearchOn = false;
   document.querySelectorAll('.wcat').forEach(x => x.classList.remove('active'));
   c.classList.add('active');
+  restoreWikiView();
 }));
 
 let wikiPages = [];
 let wikiIndex = 0;
+let wikiStaticHtml = null;
+let wikiSearchOn = false;
 function renderWiki(st) {
   wikiPages = (st && st.pages) || [];
+  wikiSearchOn = false;
+  wikiStaticHtml = null;
+  const setWikiEl = document.getElementById('setWikiState');
+  if (setWikiEl) setWikiEl.textContent = (st && (st.version || st.syncedAt))
+    ? ('数据 ' + (st.version || '—') + ' · 上次同步 ' + (st.syncedAt || '—'))
+    : (wikiPages.length ? ('已加载 ' + wikiPages.length + ' 个分类') : '暂无数据');
+  const sInp = document.getElementById('wikiSearch');
+  if (sInp) sInp.value = '';
   const cats = document.getElementById('wcats');
   const content = document.getElementById('wcontent');
   const meta = document.getElementById('syncMeta');
@@ -1179,16 +1612,125 @@ function renderWiki(st) {
     b.textContent = p.title;
     b.addEventListener('click', () => {
       wikiIndex = i;
+      wikiSearchOn = false;
+      if (sInp) sInp.value = '';
       catsArr.forEach((x, j) => x.classList.toggle('active', j === i));
-      content.innerHTML = wikiPages[i].content;
+      content.innerHTML = wikiFixImages(wikiPages[i].content);
       content.scrollTop = 0;
     });
     catsArr.push(b);
     cats.appendChild(b);
   });
-  content.innerHTML = wikiPages[wikiIndex].content;
+  content.innerHTML = wikiFixImages(wikiPages[wikiIndex].content);
   content.scrollTop = 0;
 }
+const WIKI_ASSET_BASE = 'https://heyue-org.github.io/';
+const WIKI_IMG_FALLBACK = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="120"><rect width="100%" height="100%" fill="#232836"/><text x="50%" y="50%" fill="#9aa4ba" font-size="13" text-anchor="middle" dominant-baseline="middle">图片加载失败</text></svg>');
+function wikiFixImages(html) {
+  if (!html || html.indexOf('<img') < 0) return html;
+  const box = document.createElement('div');
+  box.innerHTML = html;
+  box.querySelectorAll('img').forEach(img => {
+    const src = (img.getAttribute('src') || '').trim();
+    if (src && !/^(https?:|data:)/i.test(src)) {
+      img.setAttribute('src', WIKI_ASSET_BASE + src.replace(/\\/g, '/').replace(/^\/+/, ''));
+    }
+    img.setAttribute('loading', 'lazy');
+    img.setAttribute('referrerpolicy', 'no-referrer');
+  });
+  return box.innerHTML;
+}
+document.getElementById('wcontent').addEventListener('error', e => {
+  const t = e.target;
+  if (t && t.tagName === 'IMG' && t.getAttribute('data-fallback') !== '1') {
+    t.setAttribute('data-fallback', '1');
+    t.src = WIKI_IMG_FALLBACK;
+  }
+}, true);
+function wikiStripHtml(html) {
+  const d = document.createElement('div');
+  d.innerHTML = html || '';
+  return d.textContent || '';
+}
+function restoreWikiView() {
+  const box = document.getElementById('wcontent');
+  if (!box) return;
+  if (wikiPages.length) box.innerHTML = wikiFixImages((wikiPages[wikiIndex] || wikiPages[0] || {}).content || '');
+  else if (wikiStaticHtml != null) box.innerHTML = wikiFixImages(wikiStaticHtml);
+  box.scrollTop = 0;
+}
+function wikiFindHits(q) {
+  const lower = q.toLowerCase();
+  const hits = [];
+  let sources;
+  if (wikiPages.length) {
+    sources = wikiPages.map(p => ({ title: p.title || '未命名', text: wikiStripHtml(p.content) }));
+  } else {
+    const box = document.getElementById('wcontent');
+    if (wikiStaticHtml == null && box) wikiStaticHtml = box.innerHTML;
+    const cur = document.querySelector('#wcats .wcat.active');
+    sources = [{ title: cur ? cur.textContent : '当前页面', text: wikiStripHtml(wikiStaticHtml || '') }];
+  }
+  sources.forEach(src => {
+    const idx = src.text.toLowerCase().indexOf(lower);
+    if (idx < 0) return;
+    const start = Math.max(0, idx - 24);
+    const end = Math.min(src.text.length, idx + q.length + 40);
+    hits.push({
+      title: src.title,
+      before: (start > 0 ? '…' : '') + src.text.slice(start, idx),
+      match: src.text.slice(idx, idx + q.length),
+      after: src.text.slice(idx + q.length, end) + (end < src.text.length ? '…' : '')
+    });
+  });
+  return hits;
+}
+function wikiApplySearch() {
+  const inp = document.getElementById('wikiSearch');
+  const box = document.getElementById('wcontent');
+  if (!inp || !box) return;
+  const q = inp.value.trim();
+  if (!q) {
+    if (wikiSearchOn) { wikiSearchOn = false; restoreWikiView(); }
+    return;
+  }
+  if (!wikiSearchOn) {
+    if (!wikiPages.length && wikiStaticHtml == null) wikiStaticHtml = box.innerHTML;
+    wikiSearchOn = true;
+  }
+  const hits = wikiFindHits(q);
+  box.innerHTML = '';
+  box.scrollTop = 0;
+  if (!hits.length) {
+    const em = document.createElement('div');
+    em.className = 'wres-empty';
+    em.textContent = '未找到包含「' + q + '」的内容';
+    box.appendChild(em);
+    return;
+  }
+  const tip = document.createElement('div');
+  tip.className = 'wres-tip';
+  tip.textContent = '搜索「' + q + '」：' + hits.length + ' 条相关结果';
+  box.appendChild(tip);
+  hits.forEach(h => {
+    const item = document.createElement('div');
+    item.className = 'wres-item';
+    const t = document.createElement('div');
+    t.className = 'wres-title';
+    t.textContent = h.title;
+    const p = document.createElement('div');
+    p.className = 'wres-snip';
+    if (h.before) p.appendChild(document.createTextNode(h.before));
+    const mk = document.createElement('mark');
+    mk.textContent = h.match;
+    p.appendChild(mk);
+    if (h.after) p.appendChild(document.createTextNode(h.after));
+    item.appendChild(t);
+    item.appendChild(p);
+    box.appendChild(item);
+  });
+}
+document.getElementById('wikiSearch').addEventListener('input', wikiApplySearch);
 
 function renderRuntime(rows) {
   const box = document.getElementById('runtimeBox');
@@ -1349,7 +1891,7 @@ function handleHostEvent(name, data) {
       if (hint) {
         hint.style.color = 'var(--muted)';
         const sp = data.speed ? ('　' + Math.round(data.speed).toLocaleString() + ' 次/秒') : '';
-        hint.textContent = (data.msg || '恢复中…') + (data.tries ? ('　已试 ' + data.tries.toLocaleString() + ' 个' + sp) : '');
+        hint.textContent = (data.msg || '破解中…') + (data.tries ? ('　已试 ' + data.tries.toLocaleString() + ' 个' + sp) : '');
       }
       break;
     }
@@ -1401,11 +1943,19 @@ async function hostInit() {
   } catch (e) {
     toast('初始化失败：' + e.message);
   }
+  loadAnnouncement();
+  loadCommunity();
 }
 
 document.addEventListener('keydown', e => {
   if (e.ctrlKey && e.key === ',') { e.preventDefault(); go('settings'); }
-  if (e.key === 'Escape') { closeMask('helpMask'); closeMask('pwMask'); closeMask('cropMask'); closeMask('dirMask'); closeMask('propMask'); closeMask('imgMask'); closeMask('nvDetailMask'); closeMask('groupMask'); updPop.classList.remove('show'); }
+  if (e.key !== 'Escape') return;
+  const isOpen = id => { const el = document.getElementById(id); return !!(el && el.classList.contains('show')); };
+  if (isOpen('recMask')) { closeRecMask(); return; }
+  if (isOpen('pwMask')) { dismissPw(); return; }
+  if (isOpen('dirMask')) { finishDir(null); return; }
+  ['announceMask', 'batchMask', 'guideMask', 'helpMask', 'cropMask', 'propMask', 'imgMask', 'nvDetailMask', 'groupMask'].forEach(id => { if (isOpen(id)) closeMask(id); });
+  updPop.classList.remove('show');
 });
 
 if (IS_HOST) {
@@ -1415,6 +1965,9 @@ if (IS_HOST) {
     el.addEventListener('click', () => {
       const op = i === 0 ? 'min' : i === 1 ? 'max' : 'close';
       callHost('window', { op }).catch(() => {});
+    });
+    el.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); }
     });
   });
   const tb = document.querySelector('.titlebar');
@@ -1497,7 +2050,9 @@ function renderNav() {
   const grid = document.getElementById('nvGrid');
   const title = document.getElementById('nvTitle');
   const count = document.getElementById('nvCount');
+  const upd = document.getElementById('nvUpdated');
   title.textContent = nvCatLabel;
+  if (upd) upd.textContent = (nvVersion || nvUpdatedAt) ? ('数据' + (nvVersion ? ' ' + nvVersion : '') + (nvUpdatedAt ? ' · 更新于 ' + nvUpdatedAt : '')) : '';
   if (!nvData) {
     if (nvLoading) {
       grid.innerHTML = '<div class="nv-empty">正在加载站点数据…</div>';
@@ -1506,7 +2061,7 @@ function renderNav() {
       const r = document.getElementById('nvRetry');
       if (r) r.addEventListener('click', loadNav);
     }
-    count.textContent = '共 0 个站点';
+    count.textContent = nvLoading ? '正在加载…' : '共 0 个站点';
     return;
   }
   let items = (nvData[nvCat] || []).slice();
@@ -1518,10 +2073,30 @@ function renderNav() {
     });
   }
   if (nvSort === 'az') items.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN'));
-  count.textContent = '共 ' + items.length + ' 个站点';
+  count.textContent = q ? ('找到 ' + items.length + ' 个站点') : ('共 ' + items.length + ' 个站点');
   grid.style.gridTemplateColumns = 'repeat(' + nvCols + ',1fr)';
   if (!items.length) {
-    grid.innerHTML = '<div class="nv-empty">这个分类还没有站点</div>';
+    if (q) {
+      grid.innerHTML = '';
+      const em = document.createElement('div');
+      em.className = 'nv-empty';
+      em.appendChild(document.createTextNode('没有找到匹配「' + nvQuery.trim() + '」的站点'));
+      em.appendChild(document.createElement('br'));
+      const cb = document.createElement('button');
+      cb.className = 'btn sm ghost';
+      cb.id = 'nvClearSearch';
+      cb.textContent = '清空搜索';
+      cb.addEventListener('click', () => {
+        nvQuery = '';
+        const si = document.getElementById('nvSearch');
+        if (si) si.value = '';
+        renderNav();
+      });
+      em.appendChild(cb);
+      grid.appendChild(em);
+    } else {
+      grid.innerHTML = '<div class="nv-empty">这个分类还没有站点</div>';
+    }
     return;
   }
   grid.style.gridTemplateColumns = 'repeat(' + nvCols + ',minmax(0,1fr))';
@@ -1576,6 +2151,10 @@ async function loadNav() {
   }
   nvLoading = false;
   renderNav();
+  if (nvData && (nvVersion || nvUpdatedAt)) {
+    const rb = document.getElementById('nvRefresh');
+    if (rb) rb.title = '导航数据' + (nvVersion ? ' ' + nvVersion : '') + (nvUpdatedAt ? ' · 更新于 ' + nvUpdatedAt : '');
+  }
   if (nvData) checkNavDataUpdate();
 }
 
@@ -1590,6 +2169,26 @@ async function checkNavDataUpdate() {
       btn.title = '发现新数据 ' + r.nav.latest + '（当前 ' + (r.nav.current || '—') + '）';
     }
   } catch (e) { }
+}
+
+async function refreshDataStatus() {
+  const navEl = document.getElementById('setNavState');
+  if (!navEl) return;
+  if (!IS_HOST) { navEl.textContent = '当前 2026.12.29.1 · 已是最新（演示）'; return; }
+  try {
+    const r = await callHost('data.check');
+    if (r && r.nav) {
+      const cur = r.nav.current || '未知';
+      const lat = r.nav.latest || '未知';
+      navEl.textContent = r.nav.hasUpdate
+        ? ('当前 ' + cur + ' → 最新 ' + lat + '（有更新）')
+        : ('当前 ' + cur + ' · 已是最新' + (lat !== '未知' && lat !== cur ? '（最新 ' + lat + '）' : ''));
+    } else {
+      navEl.textContent = (r && r.error) ? ('检查失败：' + r.error) : '尚未检查';
+    }
+  } catch (e) {
+    navEl.textContent = '检查失败：' + e.message;
+  }
 }
 
 document.getElementById('nvRefresh').addEventListener('click', async () => {
@@ -1610,11 +2209,11 @@ document.getElementById('nvRefresh').addEventListener('click', async () => {
     nvVersion = (r && r.version) || '';
     nvUpdatedAt = (r && r.updatedAt) || '';
     btn.classList.remove('hasupd');
-    btn.title = '导航数据' + (nvVersion ? ' ' + nvVersion : '') + (nvUpdatedAt ? ' · ' + nvUpdatedAt : '');
+    btn.title = '导航数据' + (nvVersion ? ' ' + nvVersion : '') + (nvUpdatedAt ? ' · 更新于 ' + nvUpdatedAt : '');
     renderNav();
     toast('导航数据已更新' + (nvVersion ? '（' + nvVersion + '）' : ''));
   } catch (e) {
-    toast('更新失败：' + e.message);
+    toast('导航数据更新失败：' + e.message);
   } finally {
     nvRefreshing = false;
     btn.disabled = false;
@@ -1673,6 +2272,48 @@ function openNvDetail(cat, uid) {
   });
   renderNav();
 })();
+
+function loadAnnouncement() {
+  if (!IS_HOST) return;
+  callHost('announce.get').then(a => {
+    if (!a || !a.id || !a.title) return;
+    let seen = '';
+    try { seen = localStorage.getItem('hy_announce_seen_id') || ''; } catch (e) { }
+    if (seen === a.id) return;
+    const title = document.getElementById('annTitle');
+    title.textContent = a.title;
+    title.dataset.annId = a.id;
+    const meta = document.getElementById('annMeta');
+    meta.textContent = (a.level === 'warn' ? '重要通知' : '') + (a.publishedAt ? ((a.level === 'warn' ? ' · ' : '') + a.publishedAt) : '');
+    document.getElementById('annBody').textContent = a.body || '';
+    openMask('announceMask');
+  }).catch(() => { });
+}
+
+function loadCommunity() {
+  if (!IS_HOST) return;
+  callHost('community.list').then(r => {
+    if (!r || !Array.isArray(r.groups)) return;
+    const list = r.groups.filter(g => g && g.active !== false && (g.name || g.link));
+    if (!list.length) return;
+    const box = document.getElementById('grpList');
+    if (!box) return;
+    box.textContent = '';
+    list.forEach(g => {
+      const card = document.createElement(g.link ? 'a' : 'div');
+      card.className = 'grp-card';
+      if (g.link) { card.href = g.link; card.target = '_blank'; card.rel = 'noopener'; }
+      const dot = document.createElement('span'); dot.className = 'grp-dot';
+      const tx = document.createElement('span'); tx.className = 'grp-text';
+      const b = document.createElement('b'); b.textContent = g.name || '交流群';
+      const sm = document.createElement('small');
+      sm.textContent = g.desc || (g.number ? ('群号 ' + g.number) : '点击加入');
+      tx.appendChild(b); tx.appendChild(sm);
+      card.appendChild(dot); card.appendChild(tx);
+      box.appendChild(card);
+    });
+  }).catch(() => { });
+}
 
 go('tasks');
 if (IS_HOST) hostInit();

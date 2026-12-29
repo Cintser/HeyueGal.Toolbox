@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>HeyueGalToolbox</AssemblyName>
     <RootNamespace>HeyueGal.Toolbox</RootNamespace>
-    <Version>1.0</Version>
+    <Version>2.0</Version>
     <ApplicationIcon>assets\app.ico</ApplicationIcon>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
   </PropertyGroup>
@@ -25,7 +25,8 @@
       <_UninstallerOutDir Condition="'$(_UninstallerOutDir)' != 'True'">$(MSBuildProjectDirectory)\$(OutDir)</_UninstallerOutDir>
       <_UninstallerOutDir Condition="'$(_UninstallerOutDir)' == 'True'">$(OutDir)</_UninstallerOutDir>
     </PropertyGroup>
-    <MSBuild Projects="..\HeyueGalUninstall\HeyueGalUninstall.csproj" Targets="Restore;Build" Properties="Configuration=$(Configuration);OutDir=$(_UninstallerOutDir)" />
+    <MSBuild Projects="..\HeyueGalUninstall\HeyueGalUninstall.csproj" Targets="Restore;Publish"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=win-x64;SelfContained=true;PublishSingleFile=true;EnableCompressionInSingleFile=true;DebugType=none;DebugSymbols=false;PublishDir=$(_UninstallerOutDir)" />
     <ItemGroup>
       <_BundleFiles Include="$(OutDir)**\*.*" Exclude="$(OutDir)appfiles.txt" />
     </ItemGroup>

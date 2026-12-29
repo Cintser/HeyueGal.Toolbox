@@ -3,6 +3,28 @@ using System.Text.Json;
 
 namespace HeyueGal.Toolbox.Services;
 
+/// <summary>版本号单一来源：读程序集版本（csproj &lt;Version&gt;），未设置时回退 1.0。</summary>
+public static class AppInfo
+{
+    public static string Version
+    {
+        get
+        {
+            try
+            {
+                var v = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+                if (v != null) return v.Major + "." + v.Minor;
+            }
+            catch
+            {
+            }
+            return "1.0";
+        }
+    }
+
+    public static string UserAgent => "HeyueGalToolbox/" + Version;
+}
+
 public class AppSettings
 {
     public const string DefaultRepoRaw = "https://raw.githubusercontent.com/Cintser/HeyueGal.Toolbox/main/";

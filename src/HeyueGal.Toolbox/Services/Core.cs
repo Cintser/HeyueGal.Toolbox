@@ -543,6 +543,7 @@ public sealed class ZipEntryInfo
     public byte TimeCheck;
     public bool IsAes;
     public int AesStrength;
+    public int AesRawMethod;
     public long CompSize;
     public long UncompSize;
     public long LocalOffset;
@@ -593,15 +594,40 @@ public static class ZipCryptoExtractor
             if (tail[i] == 0x50 && tail[i + 1] == 0x4B && tail[i + 2] == 0x05 && tail[i + 3] == 0x06) { eocd = i; break; }
         }
         if (eocd < 0) return list;
-        var count = BitConverter.ToUInt16(tail, eocd + 10);
-        var cdSize = BitConverter.ToUInt32(tail, eocd + 12);
-        var cdOffset = BitConverter.ToUInt32(tail, eocd + 16);
-        if (cdOffset + cdSize > len) cdOffset = (uint)(len - tailLen + eocd) - cdSize;
+        var eocdAbs = len - tailLen + eocd;
+        long count = BitConverter.ToUInt16(tail, eocd + 10);
+        long cdSize = BitConverter.ToUInt32(tail, eocd + 12);
+        long cdOffset = BitConverter.ToUInt32(tail, eocd + 16);
+        // ZIP64：EOCD 字段为哨兵时，读取位于 EOCD 前 20 字节的 ZIP64 locator，再定位 ZIP64 EOCD 记录
+        if (eocd >= 20 && tail[eocd - 20] == 0x50 && tail[eocd - 19] == 0x4B && tail[eocd - 18] == 0x06 && tail[eocd - 17] == 0x07)
+        {
+            var z64Off = BitConverter.ToInt64(tail, eocd - 20 + 8);
+            if (z64Off > 0 && z64Off + 56 <= len)
+            {
+                fs.Seek(z64Off, SeekOrigin.Begin);
+                var z64 = new byte[56];
+                if (fs.Read(z64, 0, 56) == 56 &&
+                    z64[0] == 0x50 && z64[1] == 0x4B && z64[2] == 0x06 && z64[3] == 0x06)
+                {
+                    var z64Count = BitConverter.ToInt64(z64, 32);
+                    var z64CdSize = BitConverter.ToInt64(z64, 40);
+                    var z64CdOffset = BitConverter.ToInt64(z64, 48);
+                    if (z64Count > 0) count = z64Count;
+                    if (z64CdSize > 0 && z64CdOffset >= 0) { cdSize = z64CdSize; cdOffset = z64CdOffset; }
+                }
+            }
+        }
+        if (cdOffset < 0 || cdSize <= 0) return list;
+        // 若偏移不可信（数据前有前缀），按 EOCD 位置反推 CD 起点
+        if (cdOffset + cdSize > len) cdOffset = eocdAbs - cdSize;
+        if (cdOffset < 0 || cdOffset >= len) return list;
+        if (cdSize > len - cdOffset) cdSize = len - cdOffset;
+        if (cdSize > int.MaxValue) return list;
         fs.Seek(cdOffset, SeekOrigin.Begin);
-        var cd = new byte[cdSize];
+        var cd = new byte[(int)cdSize];
         fs.ReadExactly(cd, 0, (int)cdSize);
         var pos = 0;
-        for (var n = 0; n < count && pos + 46 <= cd.Length; n++)
+        for (long n = 0; n < count && pos + 46 <= cd.Length; n++)
         {
             if (cd[pos] != 0x50 || cd[pos + 1] != 0x4B || cd[pos + 2] != 0x01 || cd[pos + 3] != 0x02) break;
             var e = new ZipEntryInfo
@@ -622,6 +648,11 @@ public static class ZipCryptoExtractor
             Array.Copy(cd, pos + 46, rawName, 0, nameLen);
             e.Name = DecodeName(rawName, e.Flags);
             e.RawName = Encoding.Latin1.GetString(rawName);
+            // ZIP64 extra（0x0001）：按规范顺序仅包含「值为 0xFFFFFFFF 的字段」的 8 字节值
+            if (extraLen >= 4 && pos + 46 + nameLen + extraLen <= cd.Length)
+            {
+                ReadZip64Extra(cd, pos + 46 + nameLen, extraLen, e);
+            }
             pos += 46 + nameLen + extraLen + commentLen;
 
             var lh = new byte[30];
@@ -645,6 +676,7 @@ public static class ZipCryptoExtractor
                     {
                         e.IsAes = true;
                         e.AesStrength = ex[p2 + 4 + 4];
+                        e.AesRawMethod = BitConverter.ToUInt16(ex, p2 + 4 + 5);
                         break;
                     }
                     p2 += 4 + sz;
@@ -653,6 +685,29 @@ public static class ZipCryptoExtractor
             list.Add(e);
         }
         return list;
+    }
+
+    /// <summary>解析中央目录条目 extra 中的 ZIP64 扩展（0x0001），提升 UncompSize/CompSize/LocalOffset。</summary>
+    private static void ReadZip64Extra(byte[] cd, int off, int extraLen, ZipEntryInfo e)
+    {
+        var p = off;
+        var end = off + extraLen;
+        while (p + 4 <= end)
+        {
+            var id = BitConverter.ToUInt16(cd, p);
+            var sz = BitConverter.ToUInt16(cd, p + 2);
+            if (p + 4 + sz > end) break;
+            if (id == 0x0001)
+            {
+                var q = p + 4;
+                var qe = q + sz;
+                if (e.UncompSize == 0xFFFFFFFF && q + 8 <= qe) { e.UncompSize = (long)BitConverter.ToUInt64(cd, q); q += 8; }
+                if (e.CompSize == 0xFFFFFFFF && q + 8 <= qe) { e.CompSize = (long)BitConverter.ToUInt64(cd, q); q += 8; }
+                if (e.LocalOffset == 0xFFFFFFFF && q + 8 <= qe) { e.LocalOffset = (long)BitConverter.ToUInt64(cd, q); q += 8; }
+                break;
+            }
+            p += 4 + sz;
+        }
     }
 
     public static bool CheckPassword(Stream fs, ZipEntryInfo e, string password, bool oem = false)
@@ -707,6 +762,92 @@ public static class ZipCryptoExtractor
         }
     }
 
+    /// <summary>WinZip AES 解密（AE-1/AE-2）：PBKDF2-SHA1 派生密钥→AES-CTR 解密→HMAC-SHA1 校验→原始压缩方法还原。</summary>
+    public static bool TryExtractAes(Stream fs, ZipEntryInfo e, string password, out byte[] plain, out string error, bool oem = false)
+    {
+        plain = null;
+        error = "";
+        try
+        {
+            if (!e.IsAes) { error = "不是 WinZip AES 条目"; return false; }
+            var strength = Math.Max(1, Math.Min(3, e.AesStrength));
+            var saltLen = 8 + 4 * (strength - 1);
+            var keyLen = 16 + 8 * (strength - 1);
+            fs.Seek(e.DataOffset, SeekOrigin.Begin);
+            var header = new byte[saltLen + 2];
+            if (fs.Read(header, 0, header.Length) < header.Length) { error = "数据过短"; return false; }
+            var salt = new byte[saltLen];
+            Array.Copy(header, 0, salt, 0, saltLen);
+            var derived = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(
+                PasswordBytes(password, oem), salt, 1000,
+                System.Security.Cryptography.HashAlgorithmName.SHA1, keyLen * 2 + 2);
+            if (derived[keyLen * 2] != header[saltLen] || derived[keyLen * 2 + 1] != header[saltLen + 1])
+            {
+                error = "密码错误";
+                return false;
+            }
+            var dataLen = e.CompSize - saltLen - 2 - 10;
+            if (dataLen < 0) { error = "数据长度异常"; return false; }
+            var enc = new byte[dataLen];
+            if (fs.Read(enc, 0, enc.Length) < enc.Length) { error = "数据不完整"; return false; }
+            var mac = new byte[10];
+            if (fs.Read(mac, 0, mac.Length) < mac.Length) { error = "数据不完整"; return false; }
+            var aesKey = derived.AsSpan(0, keyLen).ToArray();
+            var authKey = derived.AsSpan(keyLen, keyLen).ToArray();
+            var calc = System.Security.Cryptography.HMACSHA1.HashData(authKey, enc);
+            for (var i = 0; i < 10; i++)
+            {
+                if (calc[i] != mac[i]) { error = "HMAC 校验失败（密码错误或数据损坏）"; return false; }
+            }
+            // AES-CTR：计数器为 little-endian（从 1 开始）——已用 7z 样本反推确认：block = 01 00 00 ... 00
+            var counter = new byte[16];
+            counter[0] = 1;
+            using var aes = System.Security.Cryptography.Aes.Create();
+            aes.KeySize = keyLen * 8;
+            aes.Mode = System.Security.Cryptography.CipherMode.ECB;
+            aes.Padding = System.Security.Cryptography.PaddingMode.None;
+            aes.Key = aesKey;
+            // 注意：CTR 模式的密钥流是 AES_Encrypt(key, counter)，必须用 CreateEncryptor
+            using var enc2 = aes.CreateEncryptor();
+            var comp = new byte[dataLen];
+            var ks = new byte[16];
+            var blk = new byte[16];
+            for (var off = 0; off < dataLen; off += 16)
+            {
+                Array.Copy(counter, ks, 16);
+                var n = Math.Min(16, dataLen - off);
+                enc2.TransformBlock(counter, 0, 16, blk, 0);
+                for (var j = 0; j < n; j++) comp[off + j] = (byte)(enc[off + j] ^ blk[j]);
+                for (var k = 0; k < 16; k++)
+                {
+                    if (++counter[k] != 0) break;
+                }
+            }
+            // 原始压缩方法还原：0x9901 的 method 字段（0=Store, 8=Deflate）优先；
+            // 部分写入器（如 7z）把该字段写 0 表示「沿用外层的压缩方法」，此时取主方法字段；
+            // 只有主方法为 99（AES）且 0x9901 为 0 时才无法判定。
+            var rawMethod = e.AesRawMethod != 0 ? e.AesRawMethod : (e.Method != 99 ? e.Method : 0);
+            byte[] payload;
+            if (rawMethod == 0) payload = comp;
+            else if (rawMethod == 8)
+            {
+                using var ms = new MemoryStream(comp);
+                payload = InflateBounded(ms, ExtractLimits.MaxEntryUncompressed);
+            }
+            else { error = "不支持的压缩方式 " + rawMethod; return false; }
+            // WinZip AES 规范允许用 HMAC 取代 CRC（7z 等写入器把 CRC 写 0），CRC 非 0 时才校验
+            if (payload.Length != e.UncompSize) { error = "长度校验失败"; return false; }
+            if (e.Crc != 0 && Crc32.Compute(payload) != e.Crc) { error = "CRC 校验失败"; return false; }
+            plain = payload;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
     public static byte[] ReadEntryData(Stream fs, ZipEntryInfo e)
     {
         fs.Seek(e.DataOffset, SeekOrigin.Begin);
@@ -750,13 +891,10 @@ public static class ZipCryptoExtractor
             var zc = new ZipCrypto(PasswordBytes(password, oem));
             var decrypted = zc.Decrypt(comp);
             if (decrypted.Length < 12) { error = "数据过短"; return false; }
-            if ((e.Flags & 0x8) != 0)
-            {
-                error = "不支持流式加密条目";
-                return false;
-            }
-            var check = decrypted[11];
-            if (check != (byte)(e.Crc >> 24))
+            // 数据描述符条目（Flags&8）：本地头 CRC 为 0，首字节校验值改用 DOS 时间高字节（TimeCheck），
+            // 最终仍以解压后 CRC32 与 CD 中的 UncompSize/CRC 双重确认。
+            var check = (e.Flags & 0x8) != 0 ? e.TimeCheck : (byte)(e.Crc >> 24);
+            if (decrypted[11] != check)
             {
                 error = "密码错误";
                 return false;
@@ -825,28 +963,80 @@ public static class Lz4
             if (blockSize <= 0 || blockSize > ExtractLimits.MaxLz4Block) throw new InvalidDataException("LZ4 数据块长度异常");
             var block = new byte[blockSize];
             input.ReadExactly(block, 0, blockSize);
+            byte[] decoded;
             if (uncompressed)
             {
-                output.Write(block, 0, blockSize);
+                decoded = block;
             }
             else
             {
-                var plain = DecompressBlock(block, blockSize);
-                output.Write(plain, 0, plain.Length);
+                decoded = DecompressBlock(block, blockSize);
             }
+            output.Write(decoded, 0, decoded.Length);
             if (output.Length > ExtractLimits.MaxEntryUncompressed) throw new InvalidDataException("LZ4 解压数据超过大小上限");
             if (hasBlockChecksum)
             {
-                var skip = new byte[4];
-                input.ReadExactly(skip, 0, 4);
+                var bc = new byte[4];
+                input.ReadExactly(bc, 0, 4);
+                var expected = BitConverter.ToUInt32(bc, 0);
+                var actual = XxHash32(decoded, 0, decoded.Length);
+                if (expected != actual)
+                    throw new InvalidDataException($"LZ4 块校验和不匹配（期望 {expected:X8}，实际 {actual:X8}）");
             }
         }
+        var all = output.ToArray();
         if (hasContentChecksum)
         {
-            var skip = new byte[4];
-            input.ReadExactly(skip, 0, 4);
+            var cc = new byte[4];
+            input.ReadExactly(cc, 0, 4);
+            var expected = BitConverter.ToUInt32(cc, 0);
+            var actual = XxHash32(all, 0, all.Length);
+            if (expected != actual)
+                throw new InvalidDataException($"LZ4 内容校验和不匹配（期望 {expected:X8}，实际 {actual:X8}）");
         }
-        return output.ToArray();
+        return all;
+    }
+
+    /// <summary>xxHash32（LZ4 帧校验和标准算法）。</summary>
+    private static uint XxHash32(byte[] data, int offset, int len)
+    {
+        const uint P1 = 0x9E3779B1, P2 = 0x85EBCA77, P3 = 0xC2B2AE3D, P4 = 0x27D4EB2F, P5 = 0x165667B1;
+        uint Rotl(uint x, int r) => (x << r) | (x >> (32 - r));
+        var i = offset;
+        var end = offset + len;
+        uint h;
+        if (len >= 16)
+        {
+            uint v1 = unchecked(P1 + P2), v2 = P2, v3 = 0, v4 = unchecked(0 - P1);
+            var limit = end - 16;
+            while (i <= limit)
+            {
+                v1 = unchecked(Rotl(v1 + BitConverter.ToUInt32(data, i) * P2, 13) * P1); i += 4;
+                v2 = unchecked(Rotl(v2 + BitConverter.ToUInt32(data, i) * P2, 13) * P1); i += 4;
+                v3 = unchecked(Rotl(v3 + BitConverter.ToUInt32(data, i) * P2, 13) * P1); i += 4;
+                v4 = unchecked(Rotl(v4 + BitConverter.ToUInt32(data, i) * P2, 13) * P1); i += 4;
+            }
+            h = unchecked(Rotl(v1, 1) + Rotl(v2, 7) + Rotl(v3, 12) + Rotl(v4, 18));
+        }
+        else
+        {
+            h = P5;
+        }
+        h = unchecked(h + (uint)len);
+        while (i + 4 <= end)
+        {
+            h = unchecked(Rotl(h + BitConverter.ToUInt32(data, i) * P3, 17) * P4);
+            i += 4;
+        }
+        while (i < end)
+        {
+            h = unchecked(Rotl(h + data[i] * P5, 11) * P1);
+            i++;
+        }
+        h ^= h >> 15; h = unchecked(h * P2);
+        h ^= h >> 13; h = unchecked(h * P3);
+        h ^= h >> 16;
+        return h;
     }
 
     public static byte[] DecompressBlock(byte[] src, int srcLen)
@@ -1132,6 +1322,8 @@ public class TaskSnapshot
 public class ExtractionRunner
 {
     private readonly EngineLocator _engines;
+    // 单次 RunAsync 内已处理的文件/输出目录集合，防止循环解压
+    private HashSet<string> _visited;
 
     public ExtractionRunner(EngineLocator engines)
     {
@@ -1140,6 +1332,7 @@ public class ExtractionRunner
 
     public async Task RunAsync(string path, string outputDir, Action<TaskSnapshot> push, Func<string, string, Task<string>> askPassword, CancellationToken ct, string taskId = null)
     {
+        _visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var snap = new TaskSnapshot
         {
             Id = string.IsNullOrEmpty(taskId) ? Guid.NewGuid().ToString("N")[..8] : taskId,
@@ -1188,43 +1381,155 @@ public class ExtractionRunner
         return l;
     }
 
+    private sealed class VolumeScheme
+    {
+        public string Key = "";      // 文件名中的固定前缀（用于排序同名分卷）
+        public int Width = 3;        // 序号位数
+        public Func<int, string> Format; // 第 n 卷的文件名（n 从 1 开始）
+        public Func<string, int> Parse;  // 从文件名解析卷号，非本卷返回 -1
+    }
+
+    /// <summary>按扩展名/命名规则枚举分卷方案：.001 / .7z.001 / .partN.rar / .part0N.rar / .r00 / .zNN。</summary>
+    private static VolumeScheme MatchVolumeScheme(string name, string fullPath)
+    {
+        Match m;
+        // xxx.7z.001 / xxx.zip.001 / xxx.rar.001（含其它扩展的 3 位分卷）
+        m = Regex.Match(name, @"^(.+)\.(\d{3})$");
+        if (m.Success)
+        {
+            var pfx = m.Groups[1].Value;
+            return new VolumeScheme
+            {
+                Key = pfx,
+                Format = n => pfx + "." + n.ToString("000"),
+                Parse = s => { var mm = Regex.Match(s, @"^" + Regex.Escape(pfx) + @"\.(\d{3})$"); return mm.Success ? int.Parse(mm.Groups[1].Value) : -1; }
+            };
+        }
+        // xxx.part1.rar / xxx.part01.rar
+        m = Regex.Match(name, @"^(.+?)\.part(\d+)\.(rar)$", RegexOptions.IgnoreCase);
+        if (m.Success)
+        {
+            var baseP = m.Groups[1].Value;
+            var ext = m.Groups[3].Value;
+            var width = m.Groups[2].Value.Length;
+            return new VolumeScheme
+            {
+                Key = baseP + ".part",
+                Width = width,
+                Format = n => baseP + ".part" + n.ToString(width == 1 ? "0" : new string('0', width)) + "." + ext,
+                Parse = s =>
+                {
+                    var mm = Regex.Match(s, @"^" + Regex.Escape(baseP) + @"\.part(\d+)\.(rar)$", RegexOptions.IgnoreCase);
+                    return mm.Success ? int.Parse(mm.Groups[1].Value) : -1;
+                }
+            };
+        }
+        // xxx.rar + xxx.r00, xxx.r01 ...（RAR 旧式分卷：首卷为 .rar，后续 .rNN）
+        m = Regex.Match(name, @"^(.+)\.r(\d{2,3})$", RegexOptions.IgnoreCase);
+        if (m.Success)
+        {
+            var baseP = m.Groups[1].Value;
+            return new VolumeScheme
+            {
+                Key = baseP,
+                Format = n => n == 1 ? baseP + ".rar" : baseP + ".r" + (n - 2).ToString("00"),
+                Parse = s =>
+                {
+                    if (Regex.IsMatch(s, @"^" + Regex.Escape(baseP) + @"\.rar$", RegexOptions.IgnoreCase)) return 1;
+                    var mm = Regex.Match(s, @"^" + Regex.Escape(baseP) + @"\.r(\d{2,3})$", RegexOptions.IgnoreCase);
+                    return mm.Success ? int.Parse(mm.Groups[1].Value) + 2 : -1;
+                }
+            };
+        }
+        // xxx.zip + xxx.z01, xxx.z02 ...（ZIP 旧式分卷：末卷为 .zip，前面为 .zNN）
+        m = Regex.Match(name, @"^(.+)\.z(\d{2,3})$", RegexOptions.IgnoreCase);
+        if (m.Success)
+        {
+            var baseP = m.Groups[1].Value;
+            return new VolumeScheme
+            {
+                Key = baseP,
+                Format = n => baseP + ".z" + n.ToString("00"),
+                Parse = s =>
+                {
+                    var mm = Regex.Match(s, @"^" + Regex.Escape(baseP) + @"\.z(\d{2,3})$", RegexOptions.IgnoreCase);
+                    if (mm.Success) return int.Parse(mm.Groups[1].Value);
+                    // 旧式 ZIP 分卷的最后一卷是同名 .zip：卷号设为 999，排序时排在所有 zNN 之后
+                    if (string.Equals(s, baseP + ".zip", StringComparison.OrdinalIgnoreCase)) return 999;
+                    return -1;
+                }
+            };
+        }
+        // 末卷 xxx.zip：同目录存在 xxx.z01 时按 zNN 方案处理（zip 是最后一段）
+        if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            var baseZip = name.Substring(0, name.Length - 4);
+            var dir2 = Path.GetDirectoryName(fullPath) ?? ".";
+            var z01 = Path.Combine(dir2, baseZip + ".z01");
+            if (File.Exists(z01))
+            {
+                var b = baseZip;
+                return new VolumeScheme
+                {
+                    Key = b,
+                    Format = n => b + ".z" + n.ToString("00"),
+                    Parse = x =>
+                    {
+                        var mm = Regex.Match(x, @"^" + Regex.Escape(b) + @"\.z(\d{2,3})$", RegexOptions.IgnoreCase);
+                        if (mm.Success) return int.Parse(mm.Groups[1].Value);
+                        if (string.Equals(x, b + ".zip", StringComparison.OrdinalIgnoreCase)) return 999;
+                        return -1;
+                    }
+                };
+            }
+        }
+        return null;
+    }
+
     private static bool TryCombineVolumes(string path, out string combined, out int parts)
     {
         combined = null;
         parts = 0;
         var dir = Path.GetDirectoryName(path) ?? ".";
         var name = Path.GetFileName(path);
-        string prefix;
-        int startIndex;
-        string pattern;
-        var m3 = Regex.Match(name, @"^(.+)\.(\d{3})$");
-        if (m3.Success)
-        {
-            prefix = m3.Groups[1].Value;
-            startIndex = int.Parse(m3.Groups[2].Value);
-            pattern = prefix + ".{0:000}";
-        }
-        else
-        {
-            var mp = Regex.Match(name, @"^(.+)\.part(\d+)\.(rar)$", RegexOptions.IgnoreCase);
-            if (!mp.Success) return false;
-            prefix = mp.Groups[1].Value + ".part";
-            startIndex = int.Parse(mp.Groups[2].Value);
-            pattern = mp.Groups[1].Value + ".part{0}." + mp.Groups[3].Value;
-        }
+        var scheme = MatchVolumeScheme(name, path);
+        if (scheme == null) return false;
         var found = new List<string>();
-        var first = Path.Combine(dir, string.Format(pattern, 1));
-        if (!File.Exists(first)) return false;
-        var idx = 1;
-        while (true)
+        if (scheme.Key.Contains(".z", StringComparison.OrdinalIgnoreCase) || scheme.Key.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
         {
-            var candidate = Path.Combine(dir, string.Format(pattern, idx));
-            if (!File.Exists(candidate)) break;
-            found.Add(candidate);
-            idx++;
+            // zNN 分卷：按 z01, z02... 顺序合并（末卷 .zip 由调用方在错误时回退）
         }
-        if (found.Count < 2) return false;
-        combined = Path.Combine(Path.GetTempPath(), "heyue_vol_" + Guid.NewGuid().ToString("N") + "_" + Path.GetFileNameWithoutExtension(prefix) + ".bin");
+        // 通用：枚举同目录里属于同一方案的所有文件，按卷号排序
+        var numbered = new List<(int n, string f)>();
+        try
+        {
+            foreach (var f in Directory.GetFiles(dir))
+            {
+                var fn = Path.GetFileName(f);
+                var n = scheme.Parse(fn);
+                if (n > 0) numbered.Add((n, f));
+            }
+        }
+        catch
+        {
+            return false;
+        }
+        if (numbered.Count < 2) return false;
+        // 999 = 旧式 ZIP 分卷的末卷（同名 .zip）：排在 zNN 之后，按「最大卷号 + 1」参与连续性检查
+        var hasTail = numbered.Any(x => x.n == 999);
+        var maxN = numbered.Where(x => x.n != 999).Select(x => x.n).DefaultIfEmpty(0).Max();
+        for (var i = 0; i < numbered.Count; i++)
+        {
+            if (numbered[i].n == 999) numbered[i] = (maxN + 1, numbered[i].f);
+        }
+        numbered.Sort((a, b) => a.n.CompareTo(b.n));
+        // 卷号必须从 1 开始连续，缺卷则判失败（避免误拼其它文件）
+        for (var i = 0; i < numbered.Count; i++)
+        {
+            if (numbered[i].n != i + 1) return false;
+        }
+        foreach (var (_, f) in numbered) found.Add(f);
+        combined = Path.Combine(Path.GetTempPath(), "heyue_vol_" + Guid.NewGuid().ToString("N") + "_" + Path.GetFileNameWithoutExtension(scheme.Key) + ".bin");
         using (var outFs = File.Create(combined))
         {
             foreach (var f in found)
@@ -1464,7 +1769,8 @@ public class ExtractionRunner
             }
         }
 
-        layer.Detail = "ZipCrypto 解密中";
+        var isAesTarget = target.IsAes;
+        layer.Detail = (isAesTarget ? "WinZip AES" : "ZipCrypto") + " 解密中";
         push(snap);
         long written = 0;
         var root = Path.GetFullPath(outDir);
@@ -1488,8 +1794,11 @@ public class ExtractionRunner
                 byte[] plain;
                 if ((e.Flags & 1) != 0)
                 {
-                    if (!ZipCryptoExtractor.TryExtract(fs, e, password, out plain, out var error))
-                        throw new Exception($"条目 {e.Name} 解密失败：{error}");
+                    var ok = e.IsAes
+                        ? ZipCryptoExtractor.TryExtractAes(fs, e, password, out plain, out var error)
+                        : ZipCryptoExtractor.TryExtract(fs, e, password, out plain, out error);
+                    if (!ok)
+                        throw new Exception($"条目 {e.Name} 解密失败：{(e.IsAes ? "WinZip AES" : "ZipCrypto")} 解密失败");
                 }
                 else
                 {
@@ -1510,7 +1819,7 @@ public class ExtractionRunner
                 count++;
             }
         }
-        return $"{count} 个条目 · ZipCrypto 已解密";
+        return $"{count} 个条目 · {(isAesTarget ? "WinZip AES" : "ZipCrypto")} 已解密";
     }
 
     private static void ValidateZipLimits(List<ZipEntryInfo> entries, string outDir)
@@ -1554,7 +1863,10 @@ public class ExtractionRunner
         foreach (var c in candidates)
         {
             ct.ThrowIfCancellationRequested();
-            if (ZipCryptoExtractor.TryExtract(fs, first, c, out _, out _)) return c;
+            var hit = first.IsAes
+                ? ZipCryptoExtractor.TryExtractAes(fs, first, c, out _, out _)
+                : ZipCryptoExtractor.TryExtract(fs, first, c, out _, out _);
+            if (hit) return c;
             await Task.Yield();
         }
         return null;
@@ -1632,25 +1944,60 @@ public class ExtractionRunner
     private async Task RecurseAsync(string outDir, int depth, TaskSnapshot snap, Action<TaskSnapshot> push, Func<string, string, Task<string>> askPassword, CancellationToken ct)
     {
         if (depth >= 5) return;
-        string[] files;
-        try { files = Directory.GetFiles(outDir); } catch { return; }
-        foreach (var f in files)
+        // 扫描 outDir 及子目录（跳过 _unpacked 输出目录）；已访问集合防循环
+        var visited = _visited ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var all = new List<string>();
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(outDir, "*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(outDir, f);
+                if (rel.StartsWith("_unpacked" + Path.DirectorySeparatorChar) ||
+                    rel.Contains(Path.DirectorySeparatorChar + "_unpacked" + Path.DirectorySeparatorChar))
+                    continue;
+                all.Add(f);
+            }
+        }
+        catch { return; }
+        all.Sort(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in all)
         {
             ct.ThrowIfCancellationRequested();
+            if (Path.GetFileName(f).StartsWith("heyue_")) continue;
+            string key;
+            try { key = Path.GetFullPath(f).ToUpperInvariant(); } catch { continue; }
+            if (!visited.Add(key)) continue;
             var fmt = Formats.Detect(Formats.ReadHead(f, 512));
             var nested = Formats.IsArchive(fmt) || (Formats.IsImage(fmt) && Formats.FindTrailingZip(f, out _) >= 0);
             if (!nested) continue;
-            if (Path.GetFileName(f).StartsWith("heyue_")) continue;
             var sub = Path.Combine(outDir, Path.GetFileNameWithoutExtension(f) + "_unpacked");
+            var dirKey = "D|" + Path.GetFullPath(sub).ToUpperInvariant();
+            if (visited.Contains(dirKey)) continue;
+            visited.Add(dirKey);
             await ProcessAsync(f, sub, depth + 1, snap, push, askPassword, ct);
         }
+    }
+
+    /// <summary>输出重名去冲突：dest 已存在则追加 (1)/(2)…，避免覆盖已有文件。</summary>
+    private static string UniquePath(string outDir, string name)
+    {
+        var dest = Path.Combine(outDir, name);
+        if (!File.Exists(dest)) return dest;
+        var stem = Path.GetFileNameWithoutExtension(name);
+        var ext = Path.GetExtension(name);
+        for (var i = 1; i < 10000; i++)
+        {
+            var cand = Path.Combine(outDir, stem + " (" + i + ")" + ext);
+            if (!File.Exists(cand)) return cand;
+        }
+        return Path.Combine(outDir, stem + " (" + Guid.NewGuid().ToString("N")[..6] + ")" + ext);
     }
 
     private static async Task<string> ExtractGzipAsync(string src, string outDir, CancellationToken ct)
     {
         var name = Path.GetFileNameWithoutExtension(src);
         if (string.IsNullOrWhiteSpace(name)) name = "output";
-        var dest = Path.Combine(outDir, name);
+        var dest = UniquePath(outDir, name);
         await using var input = File.OpenRead(src);
         await using var gz = new GZipStream(input, CompressionMode.Decompress);
         await using var output = File.Create(dest);
@@ -1679,7 +2026,7 @@ public class ExtractionRunner
     {
         var name = Path.GetFileNameWithoutExtension(src);
         if (string.IsNullOrWhiteSpace(name)) name = "output";
-        var dest = Path.Combine(outDir, name);
+        var dest = UniquePath(outDir, name);
         await using var input = File.OpenRead(src);
         var data = await Task.Run(() => Lz4.DecompressFrame(input), ct);
         await File.WriteAllBytesAsync(dest, data, ct);
@@ -1766,6 +2113,56 @@ public class ExtractionRunner
         return null;
     }
 
+    /// <summary>7z 超时按输入体积动态计算：基础 2 分钟 + 每 20MB 加 15 秒，[2 分钟, 30 分钟]。</summary>
+    private static TimeSpan Compute7zTimeout(string src)
+    {
+        long size = 0;
+        try { size = new FileInfo(src).Length; } catch { }
+        var seconds = 120.0 + (size / (20.0 * 1024 * 1024)) * 15.0;
+        if (seconds < 120) seconds = 120;
+        if (seconds > 1800) seconds = 1800;
+        return TimeSpan.FromSeconds(seconds);
+    }
+
+    /// <summary>外部内核解包后的二次校验：统计 outDir 内文件（数/大小/越界路径），超限或越界视为失败。</summary>
+    private static string ValidateExtractedDir(string outDir)
+    {
+        try
+        {
+            if (!Directory.Exists(outDir)) return null;
+            var root = Path.GetFullPath(outDir);
+            if (!root.EndsWith(Path.DirectorySeparatorChar)) root += Path.DirectorySeparatorChar;
+            long total = 0;
+            var count = 0;
+            foreach (var fi in new DirectoryInfo(outDir).EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                count++;
+                if (count > ExtractLimits.MaxEntries) return $"外部解包条目数超过上限（{ExtractLimits.MaxEntries}）";
+                if (fi.Length > ExtractLimits.MaxEntryUncompressed)
+                    return $"外部解包单文件超过上限（{Formats.FormatSize(fi.Length)}）";
+                total += fi.Length;
+                if (total > ExtractLimits.MaxTotalUncompressed) return $"外部解包总大小超过上限（{Formats.FormatSize(ExtractLimits.MaxTotalUncompressed)}）";
+                try
+                {
+                    if (!Path.GetFullPath(fi.FullName).StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                        return "外部解包产物路径越界：" + fi.Name;
+                }
+                catch { }
+            }
+            // 检查符号链接/重解析点（防同目录外写）
+            foreach (var di in new DirectoryInfo(outDir).EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
+            {
+                if ((di.Attributes & FileAttributes.ReparsePoint) != 0)
+                    return "外部解包产物包含链接/重解析点，已拒绝：" + di.Name;
+            }
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return "外部解包校验失败：" + ex.Message;
+        }
+    }
+
     private async Task<(bool ok, string detail)> TryExternalAsync(Fmt fmt, string src, string outDir, CancellationToken ct, string password = null, Action<int> onProgress = null)
     {
         var detail = "";
@@ -1832,7 +2229,8 @@ public class ExtractionRunner
             });
             var errTask = p.StandardError.ReadToEndAsync();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromMinutes(2));
+            var timeoutSpan = Compute7zTimeout(src);
+            timeout.CancelAfter(timeoutSpan);
             try
             {
                 await p.WaitForExitAsync(timeout.Token);
@@ -1850,6 +2248,23 @@ public class ExtractionRunner
             try { se = await errTask.WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
             if (p.ExitCode == 0 || p.ExitCode == 1)
             {
+                var v = ValidateExtractedDir(outDir);
+                if (v != null)
+                {
+                    Logger.Write("engine output rejected: " + v);
+                    try
+                    {
+                        if (Directory.Exists(outDir))
+                        {
+                            foreach (var fi in new DirectoryInfo(outDir).EnumerateFiles("*", SearchOption.AllDirectories))
+                            {
+                                try { fi.Delete(); } catch { }
+                            }
+                        }
+                    }
+                    catch { }
+                    return (false, "内核执行失败：" + v);
+                }
                 detail = "内置内核完成";
                 return (true, detail);
             }

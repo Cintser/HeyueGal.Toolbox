@@ -110,6 +110,8 @@ html[data-theme="day"]{
 }
 html[data-theme="custom"]{}
 *{box-sizing:border-box;margin:0;padding:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 html,body{height:100%}
 body{
   background:var(--desk-bg);
@@ -199,10 +201,10 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .main{flex:1;min-width:0;position:relative;overflow:hidden}
 .page{
   position:absolute;inset:0;overflow-y:auto;padding:24px 28px 36px 24px;
-  opacity:0;transform:translateY(10px);pointer-events:none;
-  transition:opacity .24s var(--ease),transform .24s var(--ease);
+  opacity:0;transform:translateY(10px);pointer-events:none;visibility:hidden;
+  transition:opacity .24s var(--ease),transform .24s var(--ease),visibility .24s;
 }
-.page.active{opacity:1;transform:none;pointer-events:auto}
+.page.active{opacity:1;transform:none;pointer-events:auto;visibility:visible}
 .page::-webkit-scrollbar{width:8px}
 .page::-webkit-scrollbar-thumb{background:var(--track);border-radius:8px}
 
@@ -222,6 +224,7 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .btn.primary:hover{filter:brightness(1.06)}
 .btn.ghost{background:var(--panel-2)}
 .btn.ghost:hover{background:var(--panel-3)}
+.btn.ghost.armed{color:var(--warn);background:var(--warn-soft)}
 .btn:disabled{opacity:.45;cursor:default;transform:none}
 .btn.sm{height:28px;padding:0 11px;font-size:12px;border-radius:9px}
 
@@ -286,6 +289,13 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .log-line{margin-top:9px;font-size:11.5px;color:var(--muted);font-family:"Cascadia Mono",Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .done-chip{font-size:11px;color:var(--ok);background:var(--ok-soft);border-radius:999px;padding:1px 8px;margin-left:2px}
 .done-chip.warn{color:var(--warn);background:var(--warn-soft)}
+.done-chip.run{color:var(--accent);background:var(--accent-soft)}
+.done-chip.err{color:var(--err);background:var(--err-soft)}
+.done-chip.mute{color:var(--muted);background:var(--track)}
+.step-line{margin-top:10px;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step-line b{color:var(--text-2);font-weight:600;margin-right:6px}
+.fail-line{margin-top:10px;font-size:11.5px;color:var(--err);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fail-line b{font-weight:600;margin-right:6px}
 
 .env-row{display:grid;grid-template-columns:1fr 120px 110px;align-items:center;gap:14px;padding:12px 4px}
 .env-row + .env-row{border-top:1px solid var(--line)}
@@ -313,6 +323,13 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .wcontent code{background:var(--panel-3);border-radius:5px;padding:1px 6px;font-size:12px;font-family:Consolas,monospace;color:var(--accent)}
 .wcontent a{color:var(--wlink)!important;text-decoration:underline;text-underline-offset:2px}
 .wcontent a:hover{filter:brightness(1.12)}
+.wres-tip{font-size:11.5px;color:var(--muted);margin-bottom:8px}
+.wres-item{padding:10px 2px;border-bottom:1px solid var(--line)}
+.wres-item:last-child{border-bottom:none}
+.wres-title{font-size:12.5px;font-weight:600;color:var(--text);margin-bottom:3px}
+.wres-snip{font-size:12.5px;color:var(--text-2);line-height:1.65}
+.wres-snip mark{background:var(--accent-soft);color:var(--accent);border-radius:4px;padding:0 3px}
+.wres-empty{font-size:13px;color:var(--muted);padding:28px 0;text-align:center}
 .wsearch{display:flex;align-items:center;gap:8px;height:32px;padding:0 11px;border-radius:10px;background:var(--panel-2);border:1px solid var(--line);color:var(--muted);width:210px}
 .wsearch input{background:none;border:none;flex:1;font-size:12.5px;color:var(--text)}
 .wsearch input::placeholder{color:var(--dim)}
@@ -367,6 +384,7 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .toggle.on::after{background:#fff}
 .val{font-size:12.5px;color:var(--muted);max-width:250px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .val.missing{color:var(--warn);font-weight:600}
+.val.val-wide{max-width:340px;font-size:11.5px}
 
 .eng-row{display:grid;grid-template-columns:132px 1fr 78px;align-items:center;gap:14px;padding:11px 4px}
 .eng-row + .eng-row{border-top:1px solid var(--line)}
@@ -375,9 +393,9 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 
 .mask{
   position:fixed;inset:0;background:var(--scrim);backdrop-filter:blur(6px);
-  display:grid;place-items:center;z-index:50;opacity:0;pointer-events:none;transition:opacity .22s var(--ease);
+  display:grid;place-items:center;z-index:50;opacity:0;pointer-events:none;visibility:hidden;transition:opacity .22s var(--ease),visibility .22s;
 }
-.mask.show{opacity:1;pointer-events:auto}
+.mask.show{opacity:1;pointer-events:auto;visibility:visible}
 .modal{
   width:392px;background:var(--modal-bg);border:1px solid var(--modal-line);border-radius:18px;
   padding:22px 22px 18px;box-shadow:var(--win-shadow);
@@ -404,6 +422,13 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .pw-row .chk i{width:14px;height:14px;border-radius:4px;border:1px solid var(--line-strong);display:inline-block}
 .pw-row .chk i.on{background:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--modal-bg)}
 .pw-btns{margin-left:auto;display:flex;gap:8px}
+.pw-field{position:relative;display:flex;align-items:center}
+.pw-field .pw-input{padding-right:104px}
+.pw-tools{position:absolute;right:6px;display:flex;gap:2px}
+.pw-ico{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--muted);transition:background .15s,color .15s}
+.pw-ico:hover{background:var(--panel-3);color:var(--text)}
+.pw-ico.on{color:var(--accent)}
+.pw-actions{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 6px}
 
 .dir-opts{display:flex;flex-direction:column;gap:7px;margin-bottom:10px}
 .dir-opt{
@@ -414,14 +439,24 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .dir-opt:hover{border-color:var(--accent-line);background:var(--accent-soft)}
 .dir-opt small{color:var(--dim);margin-left:auto}
 .dir-req{font-size:11px;color:var(--warn)}
+.batch-list{display:flex;flex-direction:column;max-height:240px;overflow-y:auto;margin:10px 0 14px;border:1px solid var(--line);border-radius:11px;background:var(--panel-2)}
+.batch-item{display:flex;align-items:center;gap:9px;padding:9px 12px;font-size:12.5px;color:var(--text-2);cursor:pointer;white-space:nowrap}
+.batch-item + .batch-item{border-top:1px solid var(--line)}
+.batch-item > i{width:14px;height:14px;border-radius:4px;border:1px solid var(--line-strong);display:inline-block;flex:none}
+.batch-item > i.on{background:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--modal-bg)}
+.batch-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+.batch-fmt{flex:none;font-size:10.5px;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:1px 7px}
+.batch-fmt.unknown{color:var(--muted);background:var(--track)}
+.batch-size{flex:none;font-size:11px;color:var(--muted);min-width:58px;text-align:right}
+#batchModal{width:470px}
 
 .popover{
   position:absolute;top:52px;right:56px;width:300px;background:var(--modal-bg);
   border:1px solid var(--modal-line);border-radius:16px;padding:16px;z-index:40;
-  box-shadow:var(--win-shadow);opacity:0;transform:translateY(-6px) scale(.98);pointer-events:none;
-  transition:opacity .2s var(--ease),transform .2s var(--ease);
+  box-shadow:var(--win-shadow);opacity:0;transform:translateY(-6px) scale(.98);pointer-events:none;visibility:hidden;
+  transition:opacity .2s var(--ease),transform .2s var(--ease),visibility .2s;
 }
-.popover.show{opacity:1;transform:none;pointer-events:auto}
+.popover.show{opacity:1;transform:none;pointer-events:auto;visibility:visible}
 .popover h4{font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px}
 .ver-tag{font-size:10.5px;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:1px 7px}
 .popover p{font-size:12px;color:var(--muted);margin:8px 0 12px}
@@ -442,6 +477,15 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .help-sheet h3{font-size:15px;font-weight:600;margin-bottom:12px}
 .help-item{display:flex;align-items:center;justify-content:space-between;padding:8px 0;font-size:12.5px;color:var(--text-2)}
 .help-item + .help-item{border-top:1px solid var(--line)}
+.guide-modal{width:540px;max-height:82vh;display:flex;flex-direction:column}
+.guide-body{overflow-y:auto;margin:10px 0 12px;padding-right:4px;font-size:12.5px;color:var(--text-2);line-height:1.7;user-select:text}
+.guide-body h4{font-size:12.5px;font-weight:600;color:var(--text);margin:12px 0 4px}
+.guide-body h4:first-child{margin-top:0}
+.guide-body p{margin:3px 0}
+.guide-body ul{padding-left:18px;margin:3px 0}
+.guide-body li{margin:2px 0}
+.guide-body code{background:var(--panel-3);border-radius:5px;padding:1px 5px;font-size:11.5px;font-family:Consolas,monospace;color:var(--accent)}
+.guide-cmd{background:var(--panel-2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font:11px/1.65 Consolas,monospace;color:var(--text-2);white-space:pre-wrap;word-break:break-all;margin:4px 0 0}
 .kbd{font-size:11px;color:var(--muted);background:var(--panel-2);border-radius:6px;padding:2px 8px;font-family:Consolas,monospace}
 .help-note{font-size:11.5px;color:var(--dim);margin-top:12px}
 
@@ -492,7 +536,10 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .mb-node{flex:none;display:flex;align-items:center;gap:7px;background:var(--panel-2);border:1px solid var(--line-strong);border-radius:11px;padding:7px 12px;font-size:12px;font-weight:600;color:var(--text);white-space:nowrap}
 .mb-node svg{color:var(--accent)}
 .mleaves{display:flex;flex-direction:column;gap:6px;border-left:2px solid var(--line);padding-left:14px;margin-left:2px}
-.mleaf{font-size:11.5px;color:var(--text-2);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 11px;max-width:490px;line-height:1.55;animation:leafIn .32s var(--ease)}
+.mleaf{font-size:11.5px;color:var(--text-2);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 11px;max-width:490px;line-height:1.55;animation:leafIn .32s var(--ease);cursor:pointer;transition:border-color .15s,background .15s}
+.mleaf:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+.mleaf::after{content:"↗";margin-left:6px;font-size:11px;color:var(--dim)}
+.mleaf:hover::after{color:var(--accent)}
 @keyframes leafIn{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
 
 .an-status{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);min-height:38px}
@@ -509,6 +556,11 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .res-label{font-size:11px;color:var(--muted);letter-spacing:.5px;margin-bottom:4px}
 .res-text{font-size:13.5px;font-weight:600;line-height:1.6}
 .res-btns{display:flex;gap:8px;margin-top:11px}
+.res-evidence{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:9px}
+.res-evidence:empty{display:none}
+.res-ev-tip{font-size:11px;color:var(--muted);margin-right:2px}
+.res-chip{font-size:11px;color:var(--accent);background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:999px;padding:1px 9px;line-height:1.7;transition:background .15s,color .15s}
+.res-chip:hover{background:var(--accent);color:var(--on-accent)}
 
 .an-manual{display:none;margin-top:10px;padding:14px 16px}
 .an-manual.show{display:block;animation:leafIn .3s var(--ease)}
@@ -565,6 +617,7 @@ html[data-host="1"] body{background:var(--bg)}
 .nv-head{display:flex;align-items:flex-end;gap:12px;margin-bottom:14px;flex-wrap:wrap}
 .nv-head h2{font-size:20px;font-weight:700}
 .nv-count{font-size:11.5px;color:var(--muted);margin-top:2px}
+.nv-updated{font-size:11px;color:var(--dim);margin-top:1px}
 .nv-refresh{flex:none;margin-bottom:1px}
 .nv-refresh.hasupd{border-color:var(--accent-line);color:var(--accent)}
 .nv-refresh:disabled{opacity:.55}
@@ -625,22 +678,22 @@ html[data-host="1"] body{background:var(--bg)}
     <div class="titlebar">
       <img class="logo-img" src="assets/biglogo.png" alt="合月亭">
       <div class="appname">合月亭｜GAL工具箱</div>
-      <div class="ver">v1.0</div>
+      <div class="ver" id="appVer">v2.0</div>
       <div class="tb-space"></div>
-      <button class="tb-btn" id="helpBtn" title="帮助">
+      <button class="tb-btn" id="helpBtn" title="关于" aria-label="关于">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.2a2.7 2.7 0 1 1 3.9 2.4c-.8.4-1.3 1-1.3 1.9"/><circle cx="12" cy="17.2" r=".6" fill="currentColor" stroke="none"/></svg>
       </button>
-      <button class="tb-btn" id="updateBtn" title="更新">
+      <button class="tb-btn" id="updateBtn" title="更新" aria-label="更新">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
         <i class="udot" id="udot"></i>
       </button>
-      <button class="tb-btn" id="gearBtn" title="设置">
+      <button class="tb-btn" id="gearBtn" title="设置" aria-label="设置">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
       <div class="tb-divider"></div>
-      <div class="win-ctrl"><svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.3"><path d="M1 6h10"/></svg></div>
-      <div class="win-ctrl"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1" y="1" width="10" height="10" rx="1.5"/></svg></div>
-      <div class="win-ctrl"><svg width="11" height="11" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></div>
+      <div class="win-ctrl" role="button" tabindex="0" aria-label="最小化"><svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.3"><path d="M1 6h10"/></svg></div>
+      <div class="win-ctrl" role="button" tabindex="0" aria-label="最大化"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1" y="1" width="10" height="10" rx="1.5"/></svg></div>
+      <div class="win-ctrl" role="button" tabindex="0" aria-label="关闭"><svg width="11" height="11" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></div>
     </div>
 
     <div class="body">
@@ -687,12 +740,14 @@ html[data-host="1"] body{background:var(--bg)}
             </div>
             <h3>拖入文件或文件夹</h3>
             <div class="sub">松手即开始 · 按文件头魔数识别，加密与压缩优先处理</div>
-            <button class="btn ghost sm" id="pickBtn" style="margin-top:4px">选择文件</button>
+            <button class="btn ghost sm" id="pickBtn" style="margin-top:4px">选择文件…</button>
           </div>
 
           <div class="sec-title"><h2>最近任务</h2></div>
 
-          <div class="card">
+          <div id="taskList"></div>
+
+          <div class="card" id="sampleCard">
             <div class="card-head">
               <div class="fname">ATRI -My Dear Moments- 汉化补丁.rar</div>
               <span class="done-chip">已完成</span>
@@ -764,9 +819,9 @@ html[data-host="1"] body{background:var(--bg)}
               <h1>环境</h1>
               <p>检测游戏运行所需的运行库，缺失项可一键安装</p>
             </div>
-            <button class="btn ghost">重新检测</button>
+            <button class="btn ghost" id="rescanBtn">重新检测</button>
           </div>
-          <div class="card" style="padding:6px 18px">
+          <div class="card" id="runtimeBox" style="padding:6px 18px">
             <div class="env-row">
               <div><div class="env-name">Visual C++ 2015–2022</div><div class="env-sub">x86 · x64</div></div>
               <span class="chip ok">正常</span>
@@ -793,7 +848,7 @@ html[data-host="1"] body{background:var(--bg)}
               <button class="btn sm primary">修复</button>
             </div>
           </div>
-          <div style="margin-top:10px;font-size:11.5px;color:var(--dim);padding:0 4px">安装会从微软官方地址下载并依次静默执行，触发 UAC 前会有提示。离线时可在设置中指定本地安装包目录。</div>
+          <div style="margin-top:10px;font-size:11.5px;color:var(--dim);padding:0 4px">安装会从微软官方地址下载并依次静默执行，触发 UAC 前会有提示。离线时请手动下载并安装对应运行库。</div>
         </section>
 
         <section class="page" id="page-analyze">
@@ -844,8 +899,10 @@ html[data-host="1"] body{background:var(--bg)}
           <div class="card an-result" id="anResult">
             <div class="res-label">分析结果</div>
             <div class="res-text" id="resText"></div>
+            <div class="res-evidence" id="resEvidence"></div>
             <div class="res-btns">
               <button class="btn sm primary" id="resGo">按此结果开始解包</button>
+              <button class="btn sm ghost" id="resCopyConcl">复制结论</button>
               <button class="btn sm ghost" id="resCopy">复制分析报告</button>
             </div>
           </div>
@@ -885,7 +942,7 @@ html[data-host="1"] body{background:var(--bg)}
             <div class="wiki-tools">
               <div class="wsearch">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
-                <input placeholder="搜索条目…">
+                <input id="wikiSearch" placeholder="搜索条目…" aria-label="搜索条目">
               </div>
               <span class="sync-meta" id="syncMeta">上次同步 2026-12-20</span>
               <button class="btn ghost sm" id="syncBtn">
@@ -895,7 +952,7 @@ html[data-host="1"] body{background:var(--bg)}
             </div>
           </div>
           <div class="wiki-wrap">
-            <div class="wcats">
+            <div class="wcats" id="wcats">
               <button class="wcat">Wiki 说明</button>
               <button class="wcat">下载相关问题</button>
               <button class="wcat">解密相关问题</button>
@@ -905,7 +962,7 @@ html[data-host="1"] body{background:var(--bg)}
               <button class="wcat">专业术语参考</button>
               <button class="wcat">疑难杂症</button>
             </div>
-            <div class="wcontent">
+            <div class="wcontent" id="wcontent">
               <h2>解压相关问题</h2>
               <p><b>打开文件后缀显示</b>：在资源管理器“查看”中勾选“文件扩展名”，否则无法判断压缩格式与分卷。</p>
               <p><b>常规流程</b>：如果解压软件不会自动创建文件夹，请先建好文件夹再把压缩包放进去解压，避免文件散落各处。右击压缩包 → 解压到当前文件夹。</p>
@@ -934,6 +991,7 @@ html[data-host="1"] body{background:var(--bg)}
                 <div>
                   <h2 id="nvTitle">GAL</h2>
                   <div class="nv-count" id="nvCount">共 0 个站点</div>
+                  <div class="nv-updated" id="nvUpdated"></div>
                 </div>
                 <button class="btn sm ghost nv-refresh" id="nvRefresh" title="从 GitHub 仓库更新导航数据">
                   <svg id="nvRefreshIco" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg>
@@ -943,9 +1001,9 @@ html[data-host="1"] body{background:var(--bg)}
                 <div class="nv-tools">
                   <div class="wsearch">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
-                    <input id="nvSearch" placeholder="搜索站点名称、备注或链接或UID…">
+                    <input id="nvSearch" placeholder="搜索站点名称、备注、链接或 UID…" aria-label="搜索站点">
                   </div>
-                  <select class="nv-select" id="nvSort">
+                  <select class="nv-select" id="nvSort" aria-label="排序方式">
                     <option value="default">默认</option>
                     <option value="az">按名称排序 (A-Z)</option>
                   </select>
@@ -1006,7 +1064,7 @@ html[data-host="1"] body{background:var(--bg)}
 
           <div class="set-group">
             <div class="set-row">
-              <div><div class="set-label">默认输出目录（必填）</div><div class="set-desc">解压与解密前必须手动指定，不自动写入源目录</div></div>
+              <div><div class="set-label">默认输出目录（必填）</div><div class="set-desc">解压 / 解密前必须手动指定输出目录，不会自动写入源目录</div></div>
               <div class="set-ctl"><span class="val missing" id="dirVal">未设置</span><button class="btn sm primary" id="dirPick">选择</button></div>
             </div>
             <div class="set-row">
@@ -1015,33 +1073,48 @@ html[data-host="1"] body{background:var(--bg)}
             </div>
             <div class="set-row">
               <div><div class="set-label">记住解压密码</div><div class="set-desc">使用 DPAPI 加密保存，不存明文</div></div>
-              <div class="set-ctl"><button class="toggle on" data-toggle></button></div>
+              <div class="set-ctl"><button class="toggle on" data-toggle aria-label="记住解压密码"></button></div>
             </div>
             <div class="set-row">
               <div><div class="set-label">锁定窗口比例 5:3（横向）</div><div class="set-desc">默认强制 5:3，关闭后窗口可自由拉伸</div></div>
-              <div class="set-ctl"><button class="toggle on" id="lockToggle"></button></div>
+              <div class="set-ctl"><button class="toggle on" id="lockToggle" aria-label="锁定窗口比例 5:3"></button></div>
             </div>
           </div>
 
           <div class="set-group">
             <div class="set-row">
               <div><div class="set-label">自动检查软件更新</div><div class="set-desc">从 GitHub Releases 获取版本信息，启动后静默检查</div></div>
-              <div class="set-ctl"><button class="toggle on" data-toggle></button></div>
+              <div class="set-ctl"><button class="toggle on" data-toggle aria-label="自动检查软件更新"></button></div>
             </div>
             <div class="set-row">
               <div><div class="set-label">自动同步 Wiki 数据</div><div class="set-desc">拉取清单并校验哈希后原子替换，旧版本保留可回滚</div></div>
-              <div class="set-ctl"><button class="toggle on" data-toggle></button></div>
-            </div>
-            <div class="set-row">
-              <div><div class="set-label">更新源</div><div class="set-desc">软件更新与数据清单所在的 GitHub 仓库</div></div>
-              <div class="set-ctl"><span class="val">geometric-dev/gal-toolbox</span><button class="btn sm ghost">编辑</button></div>
+              <div class="set-ctl"><button class="toggle on" data-toggle aria-label="自动同步 Wiki 数据"></button></div>
             </div>
           </div>
 
           <div class="set-group">
             <div class="set-row">
-              <div><div class="set-label">关于</div><div class="set-desc">合月亭｜GAL工具箱 v1.0 · 第三方许可证声明</div></div>
+              <div><div class="set-label">更新源</div><div class="set-desc">软件更新与数据清单所在的 GitHub 仓库</div></div>
+              <div class="set-ctl"><span class="val" id="repoVal">Cintser/HeyueGal.Toolbox</span><button class="btn sm ghost">编辑</button></div>
+            </div>
+            <div class="set-row">
+              <div><div class="set-label">软件更新</div><div class="set-desc">从 GitHub Releases 获取版本信息</div></div>
               <div class="set-ctl"><button class="btn sm ghost" id="checkBtn">检查更新</button></div>
+            </div>
+            <div class="set-row">
+              <div><div class="set-label">导航数据</div><div class="set-desc">当前版本与最新版本对比（data.check）</div></div>
+              <div class="set-ctl"><span class="val val-wide" id="setNavState">尚未检查</span></div>
+            </div>
+            <div class="set-row">
+              <div><div class="set-label">Wiki 数据</div><div class="set-desc">当前 Wiki 数据版本与上次同步时间</div></div>
+              <div class="set-ctl"><span class="val val-wide" id="setWikiState">尚未加载</span></div>
+            </div>
+          </div>
+
+          <div class="set-group">
+            <div class="set-row">
+              <div><div class="set-label">恢复默认设置</div><div class="set-desc">主题、自定义背景、三根滑条、完成后动作与开关恢复初始值，默认输出目录会清空</div></div>
+              <div class="set-ctl"><button class="btn sm ghost" id="resetSettingsBtn">恢复默认</button></div>
             </div>
           </div>
         </section>
@@ -1062,16 +1135,28 @@ html[data-host="1"] body{background:var(--bg)}
 </div>
 
 <div class="mask" id="pwMask">
-  <div class="modal" id="pwModal">
-    <h3>需要解压密码 <span class="layer-chip">ENC · Paranoia Works</span></h3>
-    <div class="msub">CLANNAD_FULL.7z → 第 1 层 / 共 4 层 · 优先解密</div>
+  <div class="modal" id="pwModal" role="dialog" aria-modal="true" aria-label="需要解压密码">
+    <h3>需要解压密码 <span class="layer-chip" id="pwChip">ENC 加密 · S.S.E.</span></h3>
+    <div class="msub" id="pwSub">CLANNAD_FULL.7z · 7z 格式 · 需要输入密码</div>
     <div class="attempts" id="attempts">
       <div class="att"><span class="x">✗</span><span>空密码</span><span class="x">失败</span></div>
       <div class="att"><span class="x">✗</span><span>历史密码</span><span class="x">未命中</span></div>
       <div class="att"><span class="x">✗</span><span>包内 / 文件属性</span><span class="x">未发现</span></div>
     </div>
-    <input class="pw-input" id="pwInput" type="password" placeholder="输入密码（演示：任意非空内容）" autocomplete="off">
+    <div class="pw-field">
+      <input class="pw-input" id="pwInput" type="password" placeholder="输入密码（演示：任意非空内容）" autocomplete="off" aria-label="解压密码">
+      <div class="pw-tools">
+        <button class="pw-ico" id="pwEye" type="button" title="显示密码" aria-label="显示密码"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="m4 4 16 16"/></svg></button>
+        <button class="pw-ico" id="pwPaste" type="button" title="粘贴" aria-label="粘贴"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2h-6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h1"/></svg></button>
+        <button class="pw-ico" id="pwClear" type="button" title="清空" aria-label="清空"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14"/><path d="M9 7V5h6v2"/><path d="M7 7l1 12h8l1-12"/></svg></button>
+      </div>
+    </div>
     <div class="pw-hint" id="pwHint"></div>
+    <div class="pw-actions" id="pwFailActions" style="display:none">
+      <button class="btn sm ghost" id="pwRetryBtn" type="button">重新输入</button>
+      <button class="btn sm ghost" id="pwRecover2Btn" type="button">打开破解面板</button>
+      <button class="btn sm ghost" id="pwSkipBtn" type="button">跳过此文件</button>
+    </div>
     <div class="pw-row">
       <button class="chk" id="rememberChk"><i id="rememberBox"></i>记住此密码</button>
       <button class="btn sm ghost" id="recoverBtn" style="display:none">破解密码</button>
@@ -1084,14 +1169,14 @@ html[data-host="1"] body{background:var(--bg)}
 </div>
 
 <div class="mask" id="dirMask">
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="设置输出目录">
     <h3>设置输出目录 <span class="layer-chip" style="color:var(--warn);background:var(--warn-soft)">必填</span></h3>
-    <div class="msub">解压 / 加密解密前必须手动指定输出目录，不会自动写入源目录。</div>
+    <div class="msub">解压 / 解密前必须手动指定输出目录，不会自动写入源目录。</div>
     <div class="dir-opts">
       <button class="dir-opt" data-dir="D:\GAL\Extracted">D:\GAL\Extracted <small>推荐</small></button>
       <button class="dir-opt" data-dir="E:\Downloads\Extracted">E:\Downloads\Extracted <small>上次使用</small></button>
     </div>
-    <input class="pw-input" id="dirInput" placeholder="自定义路径，例如 D:\GAL\Extracted" autocomplete="off">
+    <input class="pw-input" id="dirInput" placeholder="自定义路径，例如 D:\GAL\Extracted" autocomplete="off" aria-label="输出目录路径">
     <div class="pw-hint" id="dirHint"></div>
     <div class="pw-row">
       <span class="dir-req">未设置时无法开始解压 / 解密任务</span>
@@ -1104,7 +1189,7 @@ html[data-host="1"] body{background:var(--bg)}
 </div>
 
 <div class="mask" id="propMask">
-  <div class="modal prop-modal">
+  <div class="modal prop-modal" role="dialog" aria-modal="true" aria-label="文件属性">
     <h3>文件属性</h3>
     <div class="prop-list" id="propList"></div>
     <div class="pw-row">
@@ -1114,15 +1199,15 @@ html[data-host="1"] body{background:var(--bg)}
 </div>
 
 <div class="mask" id="nvDetailMask">
-  <div class="modal" style="width:500px;max-height:80vh;overflow-y:auto">
+  <div class="modal" style="width:500px;max-height:80vh;overflow-y:auto" role="dialog" aria-modal="true" aria-label="站点详情">
     <div id="nvDetailBody"></div>
   </div>
 </div>
 
-<div class="mask" id="imgMask"><img id="imgBig" alt=""><button class="img-x" id="imgClose" title="关闭" aria-label="关闭"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="mask" id="imgMask" role="dialog" aria-modal="true" aria-label="图片预览"><img id="imgBig" alt=""><button class="img-x" id="imgClose" title="关闭" aria-label="关闭"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 
 <div class="mask" id="recMask">
-  <div class="modal" style="width:540px">
+  <div class="modal" style="width:540px" role="dialog" aria-modal="true" aria-label="破解密码">
     <h3>破解密码</h3>
     <div class="msub" id="recFile"></div>
     <div class="rec-tabs" id="recTabs">
@@ -1185,18 +1270,34 @@ html[data-host="1"] body{background:var(--bg)}
   </div>
 </div>
 
+<div class="mask" id="batchMask">
+  <div class="modal" id="batchModal" role="dialog" aria-modal="true" aria-label="待处理列表">
+    <h3>待处理列表 <span class="layer-chip" id="batchCount">0 个文件</span></h3>
+    <div class="msub">已拖入多个文件，确认格式与大小后选择开始方式。</div>
+    <div class="batch-list" id="batchList"></div>
+    <div class="pw-row">
+      <button class="btn ghost" id="batchCancel">取消</button>
+      <div class="pw-btns">
+        <button class="btn ghost" id="batchPick">逐个选择</button>
+        <button class="btn primary" id="batchAll">全部开始</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="mask" id="helpMask">
-  <div class="help-sheet">
+  <div class="help-sheet" role="dialog" aria-modal="true" aria-label="关于">
     <h3>关于</h3>
-    <div class="help-item"><span>合月亭｜GAL工具箱</span><span class="kbd">v1.0</span></div>
+    <div class="help-item"><span>合月亭｜GAL工具箱</span><span class="kbd">v2.0</span></div>
+    <div class="help-item"><span>使用说明</span><button class="btn sm ghost" id="guideBtn">查看</button></div>
     <div class="help-item"><span>交流群</span><button class="btn sm ghost" id="joinGroupBtn">加入</button></div>
   </div>
 </div>
 
 <div class="mask" id="groupMask">
-  <div class="help-sheet" style="width:420px">
+  <div class="help-sheet" style="width:420px" role="dialog" aria-modal="true" aria-label="交流群">
     <h3>交流群</h3>
-    <div class="grp-list">
+    <div class="grp-list" id="grpList">
       <a class="grp-card" target="_blank" rel="noopener" href="https://qm.qq.com/q/wZr8YfTP7c"><span class="grp-dot"></span><span class="grp-text"><b>中转站</b><small>点击加入 QQ 群</small></span></a>
       <a class="grp-card" target="_blank" rel="noopener" href="https://qm.qq.com/q/F10qyaEkq4"><span class="grp-dot"></span><span class="grp-text"><b>GalGame交流群</b><small>点击加入 QQ 群</small></span></a>
       <a class="grp-card" target="_blank" rel="noopener" href="https://qm.qq.com/q/mF7BOhqMgw"><span class="grp-dot"></span><span class="grp-text"><b>下载解压讨论专区</b><small>点击加入 QQ 群</small></span></a>
@@ -1204,8 +1305,50 @@ html[data-host="1"] body{background:var(--bg)}
   </div>
 </div>
 
+<div class="mask" id="announceMask">
+  <div class="help-sheet" style="width:480px" role="dialog" aria-modal="true" aria-label="公告">
+    <h3 id="annTitle">公告</h3>
+    <div class="msub" id="annMeta"></div>
+    <div id="annBody" style="white-space:pre-wrap;line-height:1.7;font-size:13px;max-height:46vh;overflow:auto;margin-top:10px"></div>
+    <div class="pw-row">
+      <button class="btn primary" id="annClose" style="margin-left:auto">知道了</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="guideMask">
+  <div class="modal guide-modal" id="guideModal" role="dialog" aria-modal="true" aria-label="使用说明">
+    <h3>使用说明 <span class="layer-chip" style="color:var(--accent);background:var(--accent-soft)">v2.0</span></h3>
+    <div class="msub">合月亭｜GAL工具箱 · Windows x64 使用要点</div>
+    <div class="guide-body" id="guideBody">
+      <h4>直接运行</h4>
+      <p>解压后双击 <code>HeyueGalToolbox.exe</code>，已自带 .NET 运行时无需安装；需要系统具备 WebView2 Runtime（Win11 自带，Win10 装过 Edge 的也有）。</p>
+      <h4>首次运行</h4>
+      <p>首次启动会把内置的解压内核、S.S.E. 解密引擎与精简运行时释放到 <code>%APPDATA%\HeyueGal\engine</code>，网页界面释放到 <code>%APPDATA%\HeyueGal\wwwroot</code>，并写入 <code>logs\</code> 运行日志；不需要安装步骤，也不会往系统目录写文件。</p>
+      <h4>主要功能</h4>
+      <ul>
+        <li><b>任务</b>：拖入文件自动按文件头识别并逐层解包（图种、ZIP/GZIP/TAR/LZ4、RAR/RAR5/7z 等），支持取消与实时进度</li>
+        <li><b>分析工具</b>：自动分析推理（思维导图）、十六进制分页、文件属性（哈希 / 时间 / 熵）</li>
+        <li><b>密码破解</b>：字典 / 掩码 / 暴力 / 规则 / 续跑，支持 ZipCrypto、WinZip AES、RAR 字典，RAR5 哈希内置提取</li>
+        <li>站点导航、内置 Wiki、运行库检测、三套主题 + 自定义背景</li>
+        <li>5:3 窗口锁定、GitHub 更新检测（Cintser/HeyueGal.Toolbox）</li>
+        <li>关于弹层内可加入交流群</li>
+      </ul>
+      <h4>卸载</h4>
+      <p>运行目录内 <code>卸载工具.exe</code>：先核对 <code>appfiles.txt</code> 清单，若发现不属于本工具的文件会禁止自动删除并提示手动删除整个文件夹；可单独清理注册表与 <code>%APPDATA%\HeyueGal</code>。</p>
+      <h4>命令行</h4>
+      <pre class="guide-cmd">HeyueGalToolbox.exe --cli &lt;文件或目录&gt; &lt;输出目录&gt; &lt;结果txt&gt;
+HeyueGalToolbox.exe --recover &lt;文件&gt; &lt;结果txt&gt; [dict|mask 掩码|brute 字符集 最小 最大]
+HeyueGalToolbox.exe --rarhash &lt;rar&gt; &lt;输出txt&gt;</pre>
+    </div>
+    <div class="pw-row">
+      <button class="btn primary" id="guideClose" style="margin-left:auto">知道了</button>
+    </div>
+  </div>
+</div>
+
 <div class="mask" id="cropMask">
-  <div class="crop-sheet">
+  <div class="crop-sheet" role="dialog" aria-modal="true" aria-label="裁切背景图片">
     <h3>裁切背景图片</h3>
     <div class="msub">拖动移动 · 滑块缩放 · 裁切比例为 5:3，与窗口一致</div>
     <div class="crop-frame" id="cropFrame"><img id="cropImg" alt=""></div>
@@ -1246,11 +1389,38 @@ function toast(text){
   document.getElementById('toasts').appendChild(t);
   setTimeout(()=>{t.classList.add('out'); setTimeout(()=>t.remove(),240)}, 2200);
 }
-function openMask(id){document.getElementById(id).classList.add('show')}
-function closeMask(id){document.getElementById(id).classList.remove('show')}
+const maskFocusBack = new Map();
+function openMask(id){
+  const el = document.getElementById(id);
+  if(!el) return;
+  if(!el.classList.contains('show')){
+    const a = document.activeElement;
+    if(a && a !== document.body && a.closest && !a.closest('.mask')) maskFocusBack.set(id, a);
+  }
+  el.classList.add('show');
+}
+function closeMask(id){
+  const el = document.getElementById(id);
+  if(!el) return;
+  const was = el.classList.contains('show');
+  el.classList.remove('show');
+  if(!was) return;
+  const back = maskFocusBack.get(id);
+  maskFocusBack.delete(id);
+  if(back && document.contains(back)){ try{ back.focus(); }catch(e){} }
+}
 
 document.getElementById('helpBtn').addEventListener('click',()=>openMask('helpMask'));
+document.getElementById('guideBtn').addEventListener('click',e=>{ e.stopPropagation(); closeMask('helpMask'); openMask('guideMask'); });
+
+document.getElementById('guideClose').addEventListener('click',()=>closeMask('guideMask'));
+document.getElementById('guideMask').addEventListener('click',e=>{ if(e.target.id === 'guideMask') closeMask('guideMask'); });
 document.getElementById('helpMask').addEventListener('click',e=>{if(e.target.id === 'helpMask') closeMask('helpMask')});
+document.getElementById('pwMask').addEventListener('click',e=>{ if(e.target.id === 'pwMask'){ if(pwMockCancel) pwMockCancel(); else closeMask('pwMask'); } });
+document.getElementById('recMask').addEventListener('click',e=>{ if(e.target.id === 'recMask') closeMask('recMask'); });
+document.getElementById('groupMask').addEventListener('click',e=>{ if(e.target.id === 'groupMask') closeMask('groupMask'); });
+document.getElementById('batchMask').addEventListener('click',e=>{ if(e.target.id === 'batchMask') closeMask('batchMask'); });
+document.getElementById('nvDetailMask').addEventListener('click',e=>{ if(e.target.id === 'nvDetailMask') closeMask('nvDetailMask'); });
 
 const updPop = document.getElementById('updatePop');
 document.getElementById('updateBtn').addEventListener('click',e=>{e.stopPropagation();updPop.classList.toggle('show')});
@@ -1380,6 +1550,30 @@ document.getElementById('lockToggle').addEventListener('click',function(){
   setTimeout(()=>{ if(root.getAttribute('data-theme') === 'custom') positionCustom(); },360);
 });
 
+function mockApplyReset(){
+  customBg.url=''; customBg.fx=0; customBg.fy=0; customBg.zoom=1;
+  customSw.classList.remove('has'); customSw.style.backgroundImage='';
+  const ci=document.getElementById('customImg'); if(ci) ci.removeAttribute('src');
+  setTheme('night');
+  mockLook.bg.value=38; mockLook.card.value=38; mockLook.blur.value=70; applyMockLook();
+  outputDir=''; updateDirUI();
+  document.getElementById('doneActionVal').textContent='仅通知';
+  document.getElementById('repoVal').textContent='Cintser/HeyueGal.Toolbox';
+  document.getElementById('lockToggle').classList.add('on');
+  win.classList.remove('free');
+  document.querySelectorAll('[data-toggle]').forEach(t=>t.classList.add('on'));
+  toast('已恢复默认设置');
+}
+let mockResetArmed=0;
+document.getElementById('resetSettingsBtn').addEventListener('click',function(){
+  const now=Date.now();
+  if(now-mockResetArmed<3000){
+    mockResetArmed=0; this.textContent='恢复默认'; this.classList.remove('armed'); mockApplyReset(); return;
+  }
+  mockResetArmed=now; this.textContent='再点一次确认'; this.classList.add('armed');
+  setTimeout(()=>{ if(Date.now()-mockResetArmed>=2900){ mockResetArmed=0; this.textContent='恢复默认'; this.classList.remove('armed'); } },3100);
+});
+
 let outputDir = '';
 const dirVal = document.getElementById('dirVal');
 let dirResolve = null;
@@ -1455,15 +1649,53 @@ function setStage(i, state, text, pct, log){
   meta.textContent = pct === 100 ? '4 层 · 已完成' : pct + '%';
   if(log) logEl.textContent = log;
 }
+const PW_EYE_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="m4 4 16 16"/></svg>';
+const PW_EYE_ON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+let pwMockCancel = null;
+function setPwEye(show){
+  const i = document.getElementById('pwInput');
+  const b = document.getElementById('pwEye');
+  i.type = show ? 'text' : 'password';
+  b.innerHTML = show ? PW_EYE_ON : PW_EYE_OFF;
+  b.title = show ? '隐藏密码' : '显示密码';
+  b.classList.toggle('on', show);
+}
+document.getElementById('pwEye').addEventListener('click',()=>{ const i = document.getElementById('pwInput'); setPwEye(i.type === 'password'); i.focus(); });
+document.getElementById('pwPaste').addEventListener('click',async()=>{
+  const i = document.getElementById('pwInput');
+  if(!navigator.clipboard || !navigator.clipboard.readText){ toast('无法读取剪贴板，请按 Ctrl+V 粘贴'); i.focus(); return; }
+  try { const t = await navigator.clipboard.readText(); if(t) i.value = t.trim(); i.focus(); }
+  catch(e){ toast('无法读取剪贴板，请按 Ctrl+V 粘贴'); i.focus(); }
+});
+document.getElementById('pwClear').addEventListener('click',()=>{ const i = document.getElementById('pwInput'); i.value = ''; i.focus(); });
+document.getElementById('pwRetryBtn').addEventListener('click',()=>{
+  document.getElementById('pwFailActions').style.display = 'none';
+  document.getElementById('pwHint').textContent = '';
+  document.getElementById('pwInput').value = '';
+  setPwEye(false);
+  document.getElementById('pwInput').focus();
+});
+document.getElementById('pwRecover2Btn').addEventListener('click',()=>{
+  document.getElementById('recFile').textContent = 'CLANNAD_FULL.7z';
+  openMask('recMask');
+});
+document.getElementById('pwSkipBtn').addEventListener('click',()=>{
+  if(pwMockCancel) pwMockCancel();
+  else { closeMask('pwMask'); document.getElementById('pwFailActions').style.display = 'none'; }
+});
+
 function askPassword(){
   return new Promise(resolve=>{
     const modal = document.getElementById('pwModal');
     const input = document.getElementById('pwInput');
     const hint = document.getElementById('pwHint');
+    document.getElementById('pwFailActions').style.display = 'none';
     input.value = ''; hint.textContent = '';
+    setPwEye(false);
     openMask('pwMask');
     setTimeout(()=>input.focus(),120);
     function cleanup(){
+      pwMockCancel = null;
       document.getElementById('pwOk').removeEventListener('click',onOk);
       document.getElementById('pwCancel').removeEventListener('click',onCancel);
       input.removeEventListener('keydown',onKey);
@@ -1474,11 +1706,13 @@ function askPassword(){
       if(!input.value.trim()){
         modal.classList.remove('shake'); void modal.offsetWidth; modal.classList.add('shake');
         hint.textContent = '密码不正确，请重新输入（演示：非空即可）';
+        document.getElementById('pwFailActions').style.display = 'flex';
         return;
       }
       finish(true);
     }
     function onCancel(){ finish(false); }
+    pwMockCancel = onCancel;
     function onKey(e){ if(e.key === 'Enter') onOk(); }
     function onEsc(e){ if(e.key === 'Escape') onCancel(); }
     document.getElementById('pwOk').addEventListener('click',onOk);
@@ -1502,11 +1736,11 @@ async function runDemo(){
   setStage(0,'run','等待密码',25,'等待输入密码…');
   const ok = await askPassword();
   if(!ok){
-    setStage(0,'fail','等待密码',25,'已取消输入，任务暂停在 ENC 层');
+    setStage(0,'fail','等待密码',25,'任务已取消');
     running = false;
     document.getElementById('demoRetry').style.display = 'inline-flex';
-    logEl.textContent = '已取消输入，任务暂停在 ENC 层';
-    toast('已暂停：等待密码');
+    logEl.textContent = '任务已取消';
+    toast('任务已取消');
     return;
   }
   setStage(0,'done','已解密',30,'ENC 解密完成 → 露出 7z 归档（3 个分卷）');
@@ -1567,7 +1801,14 @@ document.querySelectorAll('.wcat').forEach(c=>c.addEventListener('click',()=>{
 
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey && e.key === ','){e.preventDefault();go('settings')}
-  if(e.key === 'Escape'){closeMask('helpMask');closeMask('pwMask');closeMask('cropMask');updPop.classList.remove('show')}
+  if(e.key === 'Escape'){
+    const isOpen = id => { const el = document.getElementById(id); return !!(el && el.classList.contains('show')); };
+    if(isOpen('recMask')){ closeMask('recMask'); return; }
+    if(isOpen('pwMask')){ if(pwMockCancel) pwMockCancel(); else closeMask('pwMask'); return; }
+    if(isOpen('dirMask')){ finishDir(null); return; }
+    ['announceMask','batchMask','guideMask','helpMask','cropMask','propMask','imgMask','nvDetailMask','groupMask'].forEach(id => { if(isOpen(id)) closeMask(id); });
+    updPop.classList.remove('show');
+  }
 });
 
 const anFiles = {
@@ -1639,6 +1880,7 @@ function resetAnView(){
   anResult.classList.remove('show');
   anAsk.classList.remove('show');
   anState.resolver = null;
+  document.getElementById('resEvidence').innerHTML = '';
 }
 function selectAnFile(key){
   cancelAnalysis();
@@ -1672,6 +1914,8 @@ function addLeaf(key, text){
   const leaf = document.createElement('div');
   leaf.className = 'mleaf';
   leaf.textContent = text;
+  leaf.title = key === 'ext' ? '点击查看文件属性' : key === 'rule' ? '点击打开规则库（Wiki）' : key === 'concl' ? '点击查看分析结果' : '点击查看十六进制依据';
+  leaf.addEventListener('click', () => jumpEvidence(key));
   br.querySelector('.mleaves').appendChild(leaf);
   const mind = document.getElementById('mind');
   mind.scrollTop = mind.scrollHeight;
@@ -1687,14 +1931,77 @@ function askContinue(text){
 function finishAnalysis(text){
   setAnStatus('分析完成', 'ok');
   document.getElementById('resText').textContent = text;
+  renderEvidenceChips();
   anResult.classList.add('show');
   anState.running = false;
   anRunBtn.disabled = false;
   anRunBtn.textContent = '重新分析';
 }
+const EV_LABELS = { head: '文件头 · 十六进制', ext: '后缀与体积 · 属性', tail: '尾部结构 · 十六进制', rule: '规则匹配 · Wiki' };
+function renderEvidenceChips(){
+  const box = document.getElementById('resEvidence');
+  if(!box) return;
+  box.innerHTML = '';
+  const have = [...anBranches.querySelectorAll('.mbranch')].map(b => b.dataset.b);
+  const keys = ['head', 'ext', 'tail', 'rule'].filter(k => have.indexOf(k) >= 0);
+  if(!keys.length) return;
+  const tip = document.createElement('span');
+  tip.className = 'res-ev-tip';
+  tip.textContent = '查看依据：';
+  box.appendChild(tip);
+  keys.forEach(k => {
+    const b = document.createElement('button');
+    b.className = 'res-chip';
+    b.type = 'button';
+    b.dataset.ev = k;
+    b.textContent = EV_LABELS[k];
+    b.title = '点击跳转到对应依据 / 入口';
+    b.addEventListener('click', () => jumpEvidence(k));
+    box.appendChild(b);
+  });
+}
+function gotoWikiCategory(keyword){
+  const cats = [...document.querySelectorAll('#wcats .wcat')];
+  const idx = cats.findIndex(c => c.textContent.indexOf(keyword) >= 0);
+  if(idx < 0) return false;
+  go('wiki');
+  cats[idx].click();
+  return true;
+}
+function sampleHexMock(){
+  const lines = [];
+  for(let r = 0; r < 24; r++){
+    const off = r * 16;
+    let hex = '';
+    for(let i = 0; i < 16; i++){ hex += (((off + i * 7) * 13) & 255).toString(16).padStart(2,'0').toUpperCase() + ' '; if(i === 7) hex += ' '; }
+    lines.push(off.toString(16).toUpperCase().padStart(8,'0') + '  ' + hex + ' |................|');
+  }
+  return lines.join('\n');
+}
+function openHexEvidence(where){
+  const w = document.getElementById('hexWrap');
+  const pre = document.getElementById('hexdump');
+  if(!w || !pre) return;
+  if(!pre.textContent) pre.textContent = sampleHexMock();
+  anManual.classList.add('show');
+  w.classList.add('show');
+  pre.scrollTop = where === 'tail' ? pre.scrollHeight : 0;
+  toast(where === 'tail' ? '已定位到文件尾部（演示）' : '已定位到文件头（演示）');
+}
+function jumpEvidence(kind){
+  if(kind === 'head' || kind === 'tail'){ openHexEvidence(kind); return; }
+  if(kind === 'ext'){ document.getElementById('anFileBox').click(); return; }
+  if(kind === 'rule'){
+    if(!gotoWikiCategory('疑难')) toast('未找到对应的规则条目');
+    return;
+  }
+  if(kind === 'concl'){
+    anResult.scrollIntoView({ block: 'nearest' });
+  }
+}
 async function runAnalysis(){
   if(anState.running) return;
-  if(!anState.key){ toast('请先选择示例文件'); return; }
+  if(!anState.key){ toast('请先选择文件'); return; }
   if(anState.mode === 'manual'){
     anMapCard.style.display = 'none';
     anResult.classList.remove('show');
@@ -1759,6 +2066,7 @@ anRunBtn.addEventListener('click',runAnalysis);
 document.getElementById('askGo').addEventListener('click',()=>{ if(anState.resolver) anState.resolver(true); });
 document.getElementById('askStop').addEventListener('click',()=>{ if(anState.resolver) anState.resolver(false); });
 document.getElementById('resGo').addEventListener('click',()=>{ go('tasks'); toast('已按分析结果开始解包（演示）'); });
+document.getElementById('resCopyConcl').addEventListener('click',()=>toast('已复制结论（演示）'));
 document.getElementById('resCopy').addEventListener('click',()=>toast('已复制分析报告（演示）'));
 function mockHex(offset){
   offset = offset || 0;
@@ -1827,26 +2135,129 @@ function showPropsSample(){
 document.getElementById('anFileBox').addEventListener('click', showPropsSample);
 document.getElementById('propClose').addEventListener('click', ()=>closeMask('propMask'));
 document.getElementById('propMask').addEventListener('click', e=>{ if(e.target.id==='propMask') closeMask('propMask'); });
+const WIKI_ASSET_BASE = 'https://heyue-org.github.io/';
+const WIKI_IMG_FALLBACK = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="120"><rect width="100%" height="100%" fill="#232836"/><text x="50%" y="50%" fill="#9aa4ba" font-size="13" text-anchor="middle" dominant-baseline="middle">图片加载失败</text></svg>');
+function wikiFixImages(html){
+  if(!html || html.indexOf('<img') < 0) return html;
+  const box = document.createElement('div');
+  box.innerHTML = html;
+  box.querySelectorAll('img').forEach(img => {
+    const src = (img.getAttribute('src') || '').trim();
+    if(src && !/^(https?:|data:)/i.test(src)){
+      img.setAttribute('src', WIKI_ASSET_BASE + src.replace(/\\/g, '/').replace(/^\/+/, ''));
+    }
+    img.setAttribute('loading', 'lazy');
+    img.setAttribute('referrerpolicy', 'no-referrer');
+  });
+  return box.innerHTML;
+}
+(function(){
+  const box = document.getElementById('wcontent');
+  if(box) box.addEventListener('error', e => {
+    const t = e.target;
+    if(t && t.tagName === 'IMG' && t.getAttribute('data-fallback') !== '1'){
+      t.setAttribute('data-fallback', '1');
+      t.src = WIKI_IMG_FALLBACK;
+    }
+  }, true);
+})();
+let mockWikiStatic = null;
+let mockWikiSearchOn = false;
+function mockWikiStrip(html){ const d = document.createElement('div'); d.innerHTML = html || ''; return d.textContent || ''; }
+function mockRestoreWiki(){ const box = document.getElementById('wcontent'); if(!box) return; if(mockWikiStatic != null) box.innerHTML = wikiFixImages(mockWikiStatic); box.scrollTop = 0; }
+function mockWikiSearch(){
+  const inp = document.getElementById('wikiSearch');
+  const box = document.getElementById('wcontent');
+  if(!inp || !box) return;
+  const q = inp.value.trim();
+  if(!q){ if(mockWikiSearchOn){ mockWikiSearchOn = false; mockRestoreWiki(); } return; }
+  if(!mockWikiSearchOn){ if(mockWikiStatic == null) mockWikiStatic = box.innerHTML; mockWikiSearchOn = true; }
+  const text = mockWikiStrip(mockWikiStatic || '');
+  const idx = text.toLowerCase().indexOf(q.toLowerCase());
+  box.innerHTML = '';
+  box.scrollTop = 0;
+  if(idx < 0){ const em = document.createElement('div'); em.className = 'wres-empty'; em.textContent = '未找到包含「' + q + '」的内容'; box.appendChild(em); return; }
+  const tip = document.createElement('div');
+  tip.className = 'wres-tip';
+  tip.textContent = '搜索「' + q + '」：1 条相关结果';
+  box.appendChild(tip);
+  const item = document.createElement('div');
+  item.className = 'wres-item';
+  const t = document.createElement('div');
+  t.className = 'wres-title';
+  const cur = document.querySelector('#wcats .wcat.active');
+  t.textContent = cur ? cur.textContent : '当前页面';
+  const p = document.createElement('div');
+  p.className = 'wres-snip';
+  const start = Math.max(0, idx - 24);
+  const end = Math.min(text.length, idx + q.length + 40);
+  const before = (start > 0 ? '…' : '') + text.slice(start, idx);
+  if(before) p.appendChild(document.createTextNode(before));
+  const mk = document.createElement('mark');
+  mk.textContent = text.slice(idx, idx + q.length);
+  p.appendChild(mk);
+  const after = text.slice(idx + q.length, end) + (end < text.length ? '…' : '');
+  if(after) p.appendChild(document.createTextNode(after));
+  item.appendChild(t); item.appendChild(p); box.appendChild(item);
+}
+document.getElementById('wikiSearch').addEventListener('input', mockWikiSearch);
+document.querySelectorAll('#wcats .wcat').forEach(c => c.addEventListener('click', () => {
+  const si = document.getElementById('wikiSearch');
+  if(si && si.value) si.value = '';
+  mockWikiSearchOn = false;
+  document.querySelectorAll('#wcats .wcat').forEach(x => x.classList.remove('active'));
+  c.classList.add('active');
+  mockRestoreWiki();
+}));
 const wc = document.getElementById('wcontent');
-wc.addEventListener('click', e=>{
-  const wlink = e.target.closest ? e.target.closest('a') : null;
-  if(wlink){
-    e.preventDefault();
-    const href = wlink.href || '';
-    if(/^(https?:|mailto:)/i.test(href)) window.open(href, '_blank');
-    return;
-  }
-  if(e.target.tagName === 'IMG'){
-    document.getElementById('imgBig').src = e.target.src;
-    openMask('imgMask');
-  }
-});
+if(wc){
+  wc.addEventListener('click', e=>{
+    const wlink = e.target.closest ? e.target.closest('a') : null;
+    if(wlink){
+      e.preventDefault();
+      const href = wlink.href || '';
+      if(/^(https?:|mailto:)/i.test(href)) window.open(href, '_blank');
+      return;
+    }
+    if(e.target.tagName === 'IMG'){
+      document.getElementById('imgBig').src = e.target.src;
+      openMask('imgMask');
+    }
+  });
+}
 const mockNvRefresh=document.getElementById('nvRefresh');
-if(mockNvRefresh) mockNvRefresh.addEventListener('click',()=>{ toast('导航数据已更新（演示）'); });
+const mockNvUpd=document.getElementById('nvUpdated');
+if(mockNvUpd) mockNvUpd.textContent='数据 2026.12.29.1 · 更新于 2026-12-29 14:00';
+const mockSetNav=document.getElementById('setNavState');
+if(mockSetNav) mockSetNav.textContent='当前 2026.12.29.1 · 已是最新（演示）';
+const mockSetWiki=document.getElementById('setWikiState');
+if(mockSetWiki) mockSetWiki.textContent='数据 2026.12.29.1 · 上次同步 2026-12-20';
+if(mockNvRefresh) mockNvRefresh.addEventListener('click',()=>{ toast('演示模式：已是最新导航数据'); });
 document.getElementById('imgClose').addEventListener('click', e=>{ e.stopPropagation(); closeMask('imgMask'); });
 document.getElementById('imgMask').addEventListener('click', ()=>closeMask('imgMask'));
 
 go('tasks');
+</script>
+<script>
+(function () {
+  var demo = { id: 'demo-2026-12-30', title: '合月亭｜GAL工具箱 v2.0 更新公告', body: '· 启动时自动拉取公告并弹出（新公告才弹）\n· 交流群列表改为仓库数据驱动，可随时增删群\n· 设置页精简：移除「关于」行', publishedAt: '2026-12-30 03:00' };
+  var seen = '';
+  try { seen = localStorage.getItem('hy_announce_seen_id') || ''; } catch (e) { }
+  if (seen === demo.id) return;
+  document.getElementById('annTitle').textContent = demo.title;
+  document.getElementById('annMeta').textContent = demo.publishedAt;
+  document.getElementById('annBody').textContent = demo.body;
+  document.getElementById('annClose').addEventListener('click', function () {
+    try { localStorage.setItem('hy_announce_seen_id', demo.id); } catch (e) { }
+    var m = document.getElementById('announceMask');
+    if (typeof closeMask === 'function') { closeMask('announceMask'); } else if (m) { m.classList.remove('show'); }
+  });
+  document.getElementById('announceMask').addEventListener('click', function (e) { if (e.target.id === 'announceMask') document.getElementById('annClose').click(); });
+  setTimeout(function () {
+    var m = document.getElementById('announceMask');
+    if (m) { if (typeof openMask === 'function') { openMask('announceMask'); } else { m.classList.add('show'); } }
+  }, 600);
+})();
 </script>
 </body>
 </html>

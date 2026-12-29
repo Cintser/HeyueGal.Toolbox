@@ -236,6 +236,15 @@ public static class GpuBridge
             res.Message = "hashcat 调用失败：" + ex.Message;
             return res;
         }
+        finally
+        {
+            try { if (File.Exists(outFile)) File.Delete(outFile); } catch { }
+            try { if (File.Exists(potFile)) File.Delete(potFile); } catch { }
+            if (hashPath != null && hashPath.Contains("heyue_rar5_", StringComparison.OrdinalIgnoreCase))
+            {
+                try { if (File.Exists(hashPath)) File.Delete(hashPath); } catch { }
+            }
+        }
     }
 
     private static string FindHashcat()

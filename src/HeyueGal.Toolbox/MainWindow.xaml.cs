@@ -629,7 +629,7 @@ public partial class MainWindow : Window
             {
                 return new
                 {
-                    version = "1.0",
+                    version = AppInfo.Version,
                     settings = new
                     {
                         theme = _settings.Theme,
@@ -859,7 +859,7 @@ public partial class MainWindow : Window
             case "nav.ratings":
             {
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd(AppInfo.UserAgent);
                 var keysJson = "[]";
                 if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("keys", out var kEl) && kEl.ValueKind == JsonValueKind.Array)
                 {
@@ -882,6 +882,19 @@ public partial class MainWindow : Window
                 if (string.IsNullOrEmpty(txt))
                     throw new Exception("获取导航数据失败，请检查网络连接");
                 using (JsonDocument.Parse(txt)) { } // 校验是合法 JSON 再落盘
+                // sha256 校验：与 manifest 不符（被篡改/传输损坏）则拒绝落盘并回退旧缓存
+                var (expectedSha, _) = await GetManifestDigestAsync("nav");
+                if (!string.IsNullOrEmpty(expectedSha) && !Sha256Hex(txt).Equals(expectedSha, StringComparison.OrdinalIgnoreCase))
+                {
+                    Logger.Write("nav.fetch sha256 mismatch: expected " + expectedSha + " got " + Sha256Hex(txt));
+                    var oldTxt = TryReadText(AppPaths.NavCacheFile);
+                    if (!string.IsNullOrEmpty(oldTxt))
+                    {
+                        var oldMeta = MetaStore.Load(AppPaths.NavMetaFile);
+                        return new { text = oldTxt, version = oldMeta?.Version ?? "", updatedAt = oldMeta?.UpdatedAt ?? "", warning = "数据校验失败，已使用本地缓存" };
+                    }
+                    throw new Exception("导航数据校验失败（sha256 不匹配），且无本地缓存可用");
+                }
                 File.WriteAllText(AppPaths.NavCacheFile, txt, Encoding.UTF8);
                 var ver = await TryGetManifestVersionAsync("nav");
                 var meta = new DataMeta
@@ -893,6 +906,69 @@ public partial class MainWindow : Window
                 MetaStore.Save(AppPaths.NavMetaFile, meta);
                 Logger.Write("nav.fetch ok bytes=" + txt.Length + " version=" + meta.Version + " src=" + srcUsed);
                 return new { text = txt, version = meta.Version, updatedAt = meta.UpdatedAt };
+            }
+            case "community.list":
+            {
+                var (txt, _) = await FetchFirstAsync(AppDataCandidates("community.json"), 8);
+                var groups = new List<object>();
+                if (!string.IsNullOrEmpty(txt))
+                {
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(txt);
+                        var root = doc.RootElement;
+                        if (root.TryGetProperty("groups", out var g) && g.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var it in g.EnumerateArray())
+                            {
+                                bool active = true;
+                                if (it.TryGetProperty("active", out var av) && (av.ValueKind == JsonValueKind.True || av.ValueKind == JsonValueKind.False)) active = av.GetBoolean();
+                                groups.Add(new
+                                {
+                                    id = GetString(it, "id") ?? "",
+                                    name = GetString(it, "name") ?? "",
+                                    platform = GetString(it, "platform") ?? "qq",
+                                    number = GetString(it, "number") ?? "",
+                                    link = GetString(it, "link") ?? "",
+                                    desc = GetString(it, "desc") ?? "",
+                                    active
+                                });
+                            }
+                        }
+                        return new { groups, version = GetString(root, "version") ?? "", updatedAt = GetString(root, "updatedAt") ?? "" };
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Write("community.list parse fail: " + ex.Message);
+                    }
+                }
+                return new { groups, version = "", updatedAt = "", warning = "community fetch failed" };
+            }
+            case "announce.get":
+            {
+                var (txt, _) = await FetchFirstAsync(AppDataCandidates("announcement.json"), 8);
+                if (!string.IsNullOrEmpty(txt))
+                {
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(txt);
+                        var root = doc.RootElement;
+                        return new
+                        {
+                            id = GetString(root, "id") ?? "",
+                            title = GetString(root, "title") ?? "",
+                            body = GetString(root, "body") ?? "",
+                            publishedAt = GetString(root, "publishedAt") ?? "",
+                            level = GetString(root, "level") ?? "info",
+                            link = GetString(root, "link") ?? ""
+                        };
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Write("announce.get parse fail: " + ex.Message);
+                    }
+                }
+                return new { id = "", title = "", body = "", publishedAt = "", level = "info", link = "", warning = "announce fetch failed" };
             }
             case "data.check":
             {
@@ -928,6 +1004,12 @@ public partial class MainWindow : Window
             {
                 var (txt, srcUsed) = await FetchFirstAsync(WikiSourceCandidates(), 12);
                 if (string.IsNullOrEmpty(txt)) throw new Exception("同步 Wiki 失败：无法连接数据源");
+                var (expectedSha, _) = await GetManifestDigestAsync("wiki");
+                if (!string.IsNullOrEmpty(expectedSha) && !Sha256Hex(txt).Equals(expectedSha, StringComparison.OrdinalIgnoreCase))
+                {
+                    Logger.Write("wiki.sync sha256 mismatch: expected " + expectedSha + " got " + Sha256Hex(txt));
+                    throw new Exception("Wiki 数据校验失败（sha256 不匹配），已保留本地缓存");
+                }
                 _wiki = await WikiService.SyncFromTextAsync(txt, srcUsed, _settings.DataManifestUrl);
                 return _wiki;
             }
@@ -998,7 +1080,7 @@ public partial class MainWindow : Window
             }
             if (keys.Count == 0) return;
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd(AppInfo.UserAgent);
             var merged = new System.Text.Json.Nodes.JsonObject();
             for (var off = 0; off < keys.Count; off += 120)
             {
@@ -1070,6 +1152,13 @@ public partial class MainWindow : Window
         yield return _settings.DataManifestUrl;
     }
 
+
+    private IEnumerable<string> AppDataCandidates(string file)
+    {
+        yield return PagesDataBase + file;
+        yield return AppSettings.DefaultRepoRaw + "data/" + file;
+    }
+
     /// <summary>多数据源并发竞速：谁先成功用谁，避免某个源超时拖慢整体（单源限时）。</summary>
     private static async Task<(string text, string url)> FetchFirstAsync(IEnumerable<string> urls, int perTryTimeoutSec)
     {
@@ -1079,7 +1168,7 @@ public partial class MainWindow : Window
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(perTryTimeoutSec));
             using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd(AppInfo.UserAgent);
             try
             {
                 var txt = await http.GetStringAsync(u, cts.Token);
@@ -1116,6 +1205,34 @@ public partial class MainWindow : Window
             }
         }
         return res;
+    }
+
+    private static string Sha256Hex(string text)
+    {
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+    }
+
+    /// <summary>从 manifest 读取指定数据项的 version 与 sha256（并发竞速取第一个可用 manifest）。</summary>
+    private async Task<(string sha, string version)> GetManifestDigestAsync(string key)
+    {
+        var (txt, _) = await FetchFirstAsync(ManifestCandidates(), 8);
+        if (string.IsNullOrEmpty(txt)) return ("", "");
+        try
+        {
+            using var doc = JsonDocument.Parse(txt);
+            if (doc.RootElement.TryGetProperty("data", out var data) && data.TryGetProperty(key, out var node))
+            {
+                var sha = node.TryGetProperty("sha256", out var sh) ? (sh.GetString() ?? "") : "";
+                var ver = node.TryGetProperty("version", out var vv) ? (vv.GetString() ?? "") : "";
+                return (sha, ver);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("manifest parse fail: " + ex.Message);
+        }
+        return ("", "");
     }
 
     private async Task<string> TryGetManifestVersionAsync(string key)
@@ -1203,7 +1320,7 @@ public partial class MainWindow : Window
             var repo = _settings.UpdateRepo;
             if (string.IsNullOrWhiteSpace(repo)) return new { latest = (string)null, error = "未设置更新源" };
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd(AppInfo.UserAgent);
             http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             var resp = await http.GetAsync($"https://api.github.com/repos/{repo}/releases/latest");
             if (!resp.IsSuccessStatusCode)
@@ -1220,9 +1337,9 @@ public partial class MainWindow : Window
                         {
                             var tt = td.RootElement[0].TryGetProperty("name", out var tn) ? tn.GetString() ?? "" : "";
                             var tv = tt.TrimStart('v', 'V');
-                            var hasNewTag = Version.TryParse(tv, out var lv2) && Version.TryParse("1.0", out var cv2) && lv2 > cv2;
+                            var hasNewTag = Version.TryParse(tv, out var lv2) && Version.TryParse(AppInfo.Version, out var cv2) && lv2 > cv2;
                             if (!silent && !hasNewTag) PostEvent("toast", "当前已是最新版本");
-                            return new { latest = hasNewTag ? tt : null, notes = "来自仓库 Tag：" + tt, url = $"https://github.com/{repo}/tree/{tt}", current = "1.0" };
+                            return new { latest = hasNewTag ? tt : null, notes = "来自仓库 Tag：" + tt, url = $"https://github.com/{repo}/tree/{tt}", current = AppInfo.Version };
                         }
                     }
                 }
@@ -1236,7 +1353,7 @@ public partial class MainWindow : Window
             var notes = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
             var url = root.TryGetProperty("html_url", out var u) ? u.GetString() ?? "" : "";
             var latest = tag.TrimStart('v', 'V');
-            var current = "1.0";
+            var current = AppInfo.Version;
             var hasNew = Version.TryParse(latest, out var lv) && Version.TryParse(current, out var cv) && lv > cv;
             if (!silent && !hasNew) PostEvent("toast", "当前已是最新版本");
             return new { latest = hasNew ? tag : null, notes, url, current };

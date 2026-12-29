@@ -10,29 +10,63 @@ namespace HeyueGal.Toolbox.Services;
 public static class Logger
 {
     private static readonly object Lock = new();
+    private static string _fallbackDir;
 
+    /// <summary>首选程序目录 logs；程序目录只读/不可写时兜底到 %LOCALAPPDATA%\HeyueGal\logs。</summary>
     public static string LogDir
     {
         get
         {
-            var dir = Path.Combine(AppContext.BaseDirectory, "logs");
-            Directory.CreateDirectory(dir);
-            return dir;
+            var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HeyueGal", "logs");
+            if (_fallbackDir != null)
+            {
+                try { Directory.CreateDirectory(_fallbackDir); } catch { }
+                return _fallbackDir;
+            }
+            var primary = Path.Combine(AppContext.BaseDirectory, "logs");
+            try
+            {
+                Directory.CreateDirectory(primary);
+                // 探针：确认目录可写（只读安装目录时 Write 会失败）
+                var probe = Path.Combine(primary, ".write-probe");
+                File.WriteAllText(probe, "");
+                try { File.Delete(probe); } catch { }
+                return primary;
+            }
+            catch
+            {
+                _fallbackDir = local;
+                try { Directory.CreateDirectory(local); } catch { }
+                return local;
+            }
         }
     }
 
     public static void Write(string message)
     {
-        try
+        var line = $"[{DateTime.Now:HH:mm:ss.fff}] {message}{Environment.NewLine}";
+        lock (Lock)
         {
-            lock (Lock)
+            try
             {
                 var file = Path.Combine(LogDir, DateTime.Now.ToString("yyyy-MM-dd") + ".log");
-                File.AppendAllText(file, $"[{DateTime.Now:HH:mm:ss.fff}] {message}{Environment.NewLine}", Encoding.UTF8);
+                File.AppendAllText(file, line, Encoding.UTF8);
+                return;
             }
-        }
-        catch
-        {
+            catch
+            {
+            }
+            // 首次写入失败（例如程序目录被设为只读）→ 切换到兜底目录重试
+            try
+            {
+                _fallbackDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HeyueGal", "logs");
+                Directory.CreateDirectory(_fallbackDir);
+                var file = Path.Combine(_fallbackDir, DateTime.Now.ToString("yyyy-MM-dd") + ".log");
+                File.AppendAllText(file, line, Encoding.UTF8);
+            }
+            catch
+            {
+            }
         }
     }
 }

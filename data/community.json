@@ -1,0 +1,33 @@
+{
+  "version": "2026.12.30.1",
+  "updatedAt": "2026-12-30 03:20",
+  "groups": [
+    {
+      "id": "transfer",
+      "name": "中转站",
+      "platform": "qq",
+      "number": "",
+      "link": "https://qm.qq.com/q/wZr8YfTP7c",
+      "desc": "点击加入 QQ 群",
+      "active": true
+    },
+    {
+      "id": "galgame",
+      "name": "GalGame交流群",
+      "platform": "qq",
+      "number": "",
+      "link": "https://qm.qq.com/q/F10qyaEkq4",
+      "desc": "点击加入 QQ 群",
+      "active": true
+    },
+    {
+      "id": "unpack",
+      "name": "下载解压讨论专区",
+      "platform": "qq",
+      "number": "",
+      "link": "https://qm.qq.com/q/mF7BOhqMgw",
+      "desc": "点击加入 QQ 群",
+      "active": true
+    }
+  ]
+}
