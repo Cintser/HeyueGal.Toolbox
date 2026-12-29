@@ -40,4 +40,4 @@ dotnet publish src/HeyueGalUninstall -c Release -r win-x64 --self-contained true
 
 ## 许可证
 
-MIT，见 `LICENSE`。内置第三方组件遵循各自许可；站点导航与 Wiki 内容版权归合月亭及原作者所有。
+见 `LICENSE`：允许分发与修改，须署名原作者 Cintser（合月亭），禁止商用。内置第三方组件遵循各自许可；站点导航与 Wiki 内容版权归合月亭及原作者所有。
