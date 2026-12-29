@@ -878,36 +878,12 @@ public partial class MainWindow : Window
             }
             case "nav.fetch":
             {
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
-                string txt = null;
-                var srcUsed = "";
-                var failed = false;
-                foreach (var url in new[]
-                {
-                    _settings.NavSourceUrl,
-                    "https://cintser.github.io/HeyueGal.Toolbox/data/nav-data.json",
-                    "https://heyue-org.github.io/web/assets/nav-pages/data.json"
-                })
-                {
-                    if (string.IsNullOrWhiteSpace(url)) continue;
-                    try
-                    {
-                        txt = await http.GetStringAsync(url);
-                        srcUsed = url;
-                        break;
-                    }
-                    catch (Exception ex)
-                    {
-                        failed = true;
-                        Logger.Write("nav.fetch fail " + url + ": " + ex.Message);
-                    }
-                }
+                var (txt, srcUsed) = await FetchFirstAsync(NavSourceCandidates(), 10);
                 if (string.IsNullOrEmpty(txt))
-                    throw new Exception(failed ? "获取导航数据失败，请检查网络连接" : "未配置导航数据源");
+                    throw new Exception("获取导航数据失败，请检查网络连接");
                 using (JsonDocument.Parse(txt)) { } // 校验是合法 JSON 再落盘
                 File.WriteAllText(AppPaths.NavCacheFile, txt, Encoding.UTF8);
-                var ver = await TryGetManifestVersionAsync(http, "nav");
+                var ver = await TryGetManifestVersionAsync("nav");
                 var meta = new DataMeta
                 {
                     Version = ver ?? "",
@@ -922,17 +898,11 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-                    http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
-                    var mf = await http.GetStringAsync(_settings.DataManifestUrl);
-                    using var doc = JsonDocument.Parse(mf);
-                    var navLatest = "";
-                    var wikiLatest = "";
-                    if (doc.RootElement.TryGetProperty("data", out var dd))
-                    {
-                        if (dd.TryGetProperty("nav", out var nv) && nv.TryGetProperty("version", out var nvv)) navLatest = nvv.GetString() ?? "";
-                        if (dd.TryGetProperty("wiki", out var wk) && wk.TryGetProperty("version", out var wkv)) wikiLatest = wkv.GetString() ?? "";
-                    }
+                    var vers = await FetchManifestVersionsAsync();
+                    var navLatest = vers.ContainsKey("nav") ? vers["nav"] : "";
+                    var wikiLatest = vers.ContainsKey("wiki") ? vers["wiki"] : "";
+                    if (string.IsNullOrEmpty(navLatest) && string.IsNullOrEmpty(wikiLatest))
+                        return new { error = "无法读取数据版本清单" };
                     var navCur = MetaStore.Load(AppPaths.NavMetaFile)?.Version ?? "";
                     var wikiCur = MetaStore.Load(AppPaths.WikiMetaFile)?.Version ?? "";
                     return new
@@ -956,27 +926,10 @@ public partial class MainWindow : Window
             }
             case "wiki.sync":
             {
-                Exception last = null;
-                foreach (var url in new[]
-                {
-                    _settings.WikiSourceUrl,
-                    "https://cintser.github.io/HeyueGal.Toolbox/data/wiki-data.json",
-                    "https://heyue-org.github.io/web/WIKI-data.json"
-                })
-                {
-                    if (string.IsNullOrWhiteSpace(url)) continue;
-                    try
-                    {
-                        _wiki = await WikiService.SyncAsync(url, _settings.DataManifestUrl);
-                        return _wiki;
-                    }
-                    catch (Exception ex)
-                    {
-                        last = ex;
-                        Logger.Write("wiki.sync fail " + url + ": " + ex.Message);
-                    }
-                }
-                throw new Exception("同步 Wiki 失败：" + (last?.Message ?? "无可用数据源"));
+                var (txt, srcUsed) = await FetchFirstAsync(WikiSourceCandidates(), 12);
+                if (string.IsNullOrEmpty(txt)) throw new Exception("同步 Wiki 失败：无法连接数据源");
+                _wiki = await WikiService.SyncFromTextAsync(txt, srcUsed, _settings.DataManifestUrl);
+                return _wiki;
             }
             case "update.check":
                 return await UpdateCheckAsync(false);
@@ -1093,25 +1046,90 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task<string> TryGetManifestVersionAsync(HttpClient http, string key)
+    private const string PagesDataBase = "https://cintser.github.io/HeyueGal.Toolbox/data/";
+    private const string LegacyNavUrl = "https://heyue-org.github.io/web/assets/nav-pages/data.json";
+    private const string LegacyWikiUrl = "https://heyue-org.github.io/web/WIKI-data.json";
+
+    private IEnumerable<string> NavSourceCandidates()
+    {
+        yield return PagesDataBase + "nav-data.json";
+        yield return _settings.NavSourceUrl;
+        yield return LegacyNavUrl;
+    }
+
+    private IEnumerable<string> WikiSourceCandidates()
+    {
+        yield return PagesDataBase + "wiki-data.json";
+        yield return _settings.WikiSourceUrl;
+        yield return LegacyWikiUrl;
+    }
+
+    private IEnumerable<string> ManifestCandidates()
+    {
+        yield return PagesDataBase + "manifest.json";
+        yield return _settings.DataManifestUrl;
+    }
+
+    /// <summary>多数据源并发竞速：谁先成功用谁，避免某个源超时拖慢整体（单源限时）。</summary>
+    private static async Task<(string text, string url)> FetchFirstAsync(IEnumerable<string> urls, int perTryTimeoutSec)
+    {
+        var list = urls.Where(u => !string.IsNullOrWhiteSpace(u)).Distinct().ToList();
+        if (list.Count == 0) return (null, null);
+        var tasks = list.Select(async u =>
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(perTryTimeoutSec));
+            using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("HeyueGalToolbox/1.0");
+            try
+            {
+                var txt = await http.GetStringAsync(u, cts.Token);
+                return (u: u, txt: txt, err: (Exception)null);
+            }
+            catch (Exception ex)
+            {
+                return (u: u, txt: (string)null, err: ex);
+            }
+        }).ToList();
+        while (tasks.Count > 0)
+        {
+            var done = await Task.WhenAny(tasks);
+            tasks.Remove(done);
+            var r = await done;
+            if (r.txt != null) return (r.txt, r.u);
+            Logger.Write("fetch fail " + r.u + ": " + r.err?.Message);
+        }
+        return (null, null);
+    }
+
+    private async Task<Dictionary<string, string>> FetchManifestVersionsAsync()
+    {
+        var res = new Dictionary<string, string>();
+        var (txt, _) = await FetchFirstAsync(ManifestCandidates(), 8);
+        if (string.IsNullOrEmpty(txt)) return res;
+        using var doc = JsonDocument.Parse(txt);
+        if (doc.RootElement.TryGetProperty("data", out var dd) && dd.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var key in new[] { "nav", "wiki" })
+            {
+                if (dd.TryGetProperty(key, out var node) && node.TryGetProperty("version", out var v))
+                    res[key] = v.GetString() ?? "";
+            }
+        }
+        return res;
+    }
+
+    private async Task<string> TryGetManifestVersionAsync(string key)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(_settings.DataManifestUrl)) return null;
-            var mf = await http.GetStringAsync(_settings.DataManifestUrl);
-            using var doc = JsonDocument.Parse(mf);
-            if (doc.RootElement.TryGetProperty("data", out var dd) &&
-                dd.TryGetProperty(key, out var node) &&
-                node.TryGetProperty("version", out var v))
-            {
-                return v.GetString() ?? "";
-            }
+            var vers = await FetchManifestVersionsAsync();
+            return vers.ContainsKey(key) ? vers[key] : null;
         }
         catch (Exception ex)
         {
             Logger.Write("manifest version fail: " + ex.Message);
+            return null;
         }
-        return null;
     }
 
     private static bool IsNewer(string latest, string current)
