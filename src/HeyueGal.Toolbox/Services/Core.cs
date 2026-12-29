@@ -9,6 +9,17 @@ namespace HeyueGal.Toolbox.Services;
 
 public enum Fmt { Unknown, Zip, Gzip, Tar, Rar4, Rar5, SevenZip, Bzip2, Xz, Zstd, Lz4, Enc, Png, Jpeg, Gif, Bmp, Webp, Exe, Iso, Ole }
 
+/// <summary>解压资源上限：防止压缩炸弹/磁盘耗尽，超出时可控终止。</summary>
+public static class ExtractLimits
+{
+    public const int MaxEntries = 50000;                                 // 单归档最大条目数
+    public const long MaxEntryUncompressed = 1024L * 1024 * 1024;         // 单条目展开上限 1 GiB
+    public const long MaxTotalUncompressed = 32L * 1024 * 1024 * 1024;    // 单任务总展开上限 32 GiB
+    public const long RatioCheckMinSize = 32L * 1024 * 1024;              // 仅对 >32 MiB 的条目做压缩比检查
+    public const double MaxCompressionRatio = 200.0;                      // 压缩比上限
+    public const int MaxLz4Block = 16 * 1024 * 1024;                      // LZ4 单块长度上限（正常 ≤4 MiB）
+}
+
 public static class Formats
 {
     public static byte[] ReadHead(string path, int n)
@@ -705,12 +716,26 @@ public static class ZipCryptoExtractor
         if (e.Method == 8)
         {
             using var ms = new MemoryStream(comp);
-            using var ds = new DeflateStream(ms, CompressionMode.Decompress);
-            using var outMs = new MemoryStream();
-            ds.CopyTo(outMs);
-            return outMs.ToArray();
+            return InflateBounded(ms, ExtractLimits.MaxEntryUncompressed);
         }
         throw new Exception("不支持的压缩方式 " + e.Method);
+    }
+
+    /// <summary>有界 Deflate 解压：超过上限立即抛错，避免恶意/畸形数据无限膨胀占用内存。</summary>
+    public static byte[] InflateBounded(Stream compressed, long maxOut)
+    {
+        using var ds = new DeflateStream(compressed, CompressionMode.Decompress);
+        using var outMs = new MemoryStream();
+        var buf = new byte[81920];
+        long total = 0;
+        int n;
+        while ((n = ds.Read(buf, 0, buf.Length)) > 0)
+        {
+            total += n;
+            if (total > maxOut) throw new InvalidDataException("解压数据超过单条目大小上限（" + Formats.FormatSize(maxOut) + "）");
+            outMs.Write(buf, 0, n);
+        }
+        return outMs.ToArray();
     }
 
     public static bool TryExtract(Stream fs, ZipEntryInfo e, string password, out byte[] plain, out string error, bool oem = false)
@@ -745,10 +770,7 @@ public static class ZipCryptoExtractor
             else if (e.Method == 8)
             {
                 using var ms = new MemoryStream(decrypted, 12, decrypted.Length - 12);
-                using var ds = new DeflateStream(ms, CompressionMode.Decompress);
-                using var outMs = new MemoryStream();
-                ds.CopyTo(outMs);
-                payload = outMs.ToArray();
+                payload = InflateBounded(ms, ExtractLimits.MaxEntryUncompressed);
             }
             else
             {
@@ -800,6 +822,7 @@ public static class Lz4
             if (blockHeader == 0) break;
             var uncompressed = (blockHeader & 0x80000000) != 0;
             var blockSize = (int)(blockHeader & 0x7FFFFFFF);
+            if (blockSize <= 0 || blockSize > ExtractLimits.MaxLz4Block) throw new InvalidDataException("LZ4 数据块长度异常");
             var block = new byte[blockSize];
             input.ReadExactly(block, 0, blockSize);
             if (uncompressed)
@@ -811,6 +834,7 @@ public static class Lz4
                 var plain = DecompressBlock(block, blockSize);
                 output.Write(plain, 0, plain.Length);
             }
+            if (output.Length > ExtractLimits.MaxEntryUncompressed) throw new InvalidDataException("LZ4 解压数据超过大小上限");
             if (hasBlockChecksum)
             {
                 var skip = new byte[4];
@@ -831,6 +855,7 @@ public static class Lz4
         var ip = 0;
         while (ip < srcLen)
         {
+            if (result.Count > ExtractLimits.MaxEntryUncompressed) throw new InvalidDataException("LZ4 解压数据超过大小上限");
             var token = src[ip++];
             var litLen = token >> 4;
             if (litLen == 15)
@@ -1391,6 +1416,7 @@ public class ExtractionRunner
         {
             entries = ZipCryptoExtractor.ReadEntries(fs);
         }
+        ValidateZipLimits(entries, outDir);
         var encrypted = entries.Any(e => (e.Flags & 1) != 0);
         if (!encrypted)
         {
@@ -1401,6 +1427,7 @@ public class ExtractionRunner
             return ExtractZipPlain(src, outDir, ct) + " 个条目";
         }
 
+        var target = entries.FirstOrDefault(e => (e.Flags & 1) != 0) ?? entries[0];
         var candidates = new List<string>();
         foreach (var e in entries)
         {
@@ -1418,7 +1445,7 @@ public class ExtractionRunner
             if (!candidates.Contains(c)) candidates.Add(c);
         }
 
-        var password = await FindZipPassword(src, entries[0], candidates, ct);
+        var password = await FindZipPassword(src, target, candidates, ct);
         while (password == null)
         {
             var ask = await askPassword(Path.GetFileName(src), "ZIP 密码");
@@ -1429,7 +1456,7 @@ public class ExtractionRunner
                 throw new OperationCanceledException();
             }
             var test = new List<string> { ask };
-            password = await FindZipPassword(src, entries[0], test, ct);
+            password = await FindZipPassword(src, target, test, ct);
             if (password == null)
             {
                 layer.Detail = "密码错误";
@@ -1439,6 +1466,7 @@ public class ExtractionRunner
 
         layer.Detail = "ZipCrypto 解密中";
         push(snap);
+        long written = 0;
         var root = Path.GetFullPath(outDir);
         if (!root.EndsWith(Path.DirectorySeparatorChar)) root += Path.DirectorySeparatorChar;
         var count = 0;
@@ -1472,18 +1500,52 @@ public class ExtractionRunner
                     else if (e.Method == 8)
                     {
                         using var ms = new MemoryStream(comp);
-                        using var ds = new DeflateStream(ms, CompressionMode.Decompress);
-                        using var outMs = new MemoryStream();
-                        ds.CopyTo(outMs);
-                        plain = outMs.ToArray();
+                        plain = ZipCryptoExtractor.InflateBounded(ms, ExtractLimits.MaxEntryUncompressed);
                     }
                     else throw new Exception("不支持的压缩方式 " + e.Method);
                 }
+                written += plain.Length;
+                if (written > ExtractLimits.MaxTotalUncompressed) throw new Exception("解压数据总量超过上限（" + Formats.FormatSize(ExtractLimits.MaxTotalUncompressed) + "），已终止");
                 await File.WriteAllBytesAsync(dest, plain, ct);
                 count++;
             }
         }
         return $"{count} 个条目 · ZipCrypto 已解密";
+    }
+
+    private static void ValidateZipLimits(List<ZipEntryInfo> entries, string outDir)
+    {
+        if (entries.Count > ExtractLimits.MaxEntries)
+            throw new Exception($"压缩包条目过多（{entries.Count} 个，上限 {ExtractLimits.MaxEntries}），已拒绝解包");
+        long total = 0;
+        foreach (var e in entries)
+        {
+            var name = string.IsNullOrEmpty(e.Name) ? "(未命名)" : e.Name;
+            if (e.UncompSize > ExtractLimits.MaxEntryUncompressed)
+                throw new Exception($"条目「{name}」展开大小超过上限（{Formats.FormatSize(e.UncompSize)} > {Formats.FormatSize(ExtractLimits.MaxEntryUncompressed)}），已拒绝解包");
+            if (e.CompSize > ExtractLimits.MaxEntryUncompressed)
+                throw new Exception($"条目「{name}」压缩数据超过上限，已拒绝解包");
+            if (e.CompSize > 0 && e.UncompSize > ExtractLimits.RatioCheckMinSize && e.UncompSize / (double)e.CompSize > ExtractLimits.MaxCompressionRatio)
+                throw new Exception($"条目「{name}」压缩比异常（{e.UncompSize / (double)e.CompSize:0} 倍），疑似压缩炸弹，已拒绝解包");
+            total += e.UncompSize;
+            if (total > ExtractLimits.MaxTotalUncompressed)
+                throw new Exception($"压缩包总展开大小超过上限（{Formats.FormatSize(ExtractLimits.MaxTotalUncompressed)}），已拒绝解包");
+        }
+        long free = -1;
+        try
+        {
+            var rootPath = Path.GetPathRoot(Path.GetFullPath(outDir));
+            if (!string.IsNullOrEmpty(rootPath))
+            {
+                var di = new DriveInfo(rootPath);
+                if (di.IsReady) free = di.AvailableFreeSpace;
+            }
+        }
+        catch
+        {
+        }
+        if (free >= 0 && total > 0 && free < total)
+            throw new Exception($"磁盘可用空间不足：需要约 {Formats.FormatSize(total)}，可用 {Formats.FormatSize(free)}");
     }
 
     private static async Task<string> FindZipPassword(string src, ZipEntryInfo first, List<string> candidates, CancellationToken ct)
@@ -1500,9 +1562,11 @@ public class ExtractionRunner
 
     private static string ExtractZipEntriesPlain(string src, List<ZipEntryInfo> entries, string outDir, CancellationToken ct)
     {
+        ValidateZipLimits(entries, outDir);
         var root = Path.GetFullPath(outDir);
         if (!root.EndsWith(Path.DirectorySeparatorChar)) root += Path.DirectorySeparatorChar;
         var count = 0;
+        long written = 0;
         using var fs = File.OpenRead(src);
         foreach (var e in entries)
         {
@@ -1526,6 +1590,8 @@ public class ExtractionRunner
             }
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             var data = ZipCryptoExtractor.ReadEntryData(fs, e);
+            written += data.Length;
+            if (written > ExtractLimits.MaxTotalUncompressed) throw new Exception("解压数据总量超过上限（" + Formats.FormatSize(ExtractLimits.MaxTotalUncompressed) + "），已终止");
             File.WriteAllBytes(dest, data);
             count++;
         }
@@ -1588,7 +1654,24 @@ public class ExtractionRunner
         await using var input = File.OpenRead(src);
         await using var gz = new GZipStream(input, CompressionMode.Decompress);
         await using var output = File.Create(dest);
-        await gz.CopyToAsync(output, ct);
+        var buf = new byte[81920];
+        long total = 0;
+        try
+        {
+            int n;
+            while ((n = await gz.ReadAsync(buf.AsMemory(0, buf.Length), ct)) > 0)
+            {
+                total += n;
+                if (total > ExtractLimits.MaxEntryUncompressed) throw new InvalidDataException("GZIP 解压数据超过大小上限（" + Formats.FormatSize(ExtractLimits.MaxEntryUncompressed) + "）");
+                await output.WriteAsync(buf.AsMemory(0, n), ct);
+            }
+        }
+        catch
+        {
+            try { await output.DisposeAsync(); } catch { }
+            try { if (File.Exists(dest)) File.Delete(dest); } catch { }
+            throw;
+        }
         return dest;
     }
 
@@ -1640,14 +1723,10 @@ public class ExtractionRunner
         Directory.CreateDirectory(outDir);
         var jarDir = Path.GetDirectoryName(jar) ?? AppContext.BaseDirectory;
         var before = new HashSet<string>(Directory.GetFiles(outDir));
-        foreach (var args in new[]
-        {
-            $"-Djava.library.path=\"{jarDir}\" -Dfile.encoding=UTF-8 -jar \"{jar}\" dec --password \"{password}\" -o \"{outDir}\" \"{src}\""
-        })
         {
             try
             {
-                var psi = new ProcessStartInfo(java, args)
+                var psi = new ProcessStartInfo(java)
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -1655,8 +1734,18 @@ public class ExtractionRunner
                     RedirectStandardError = true,
                     WorkingDirectory = jarDir
                 };
+                psi.ArgumentList.Add("-Djava.library.path=" + jarDir);
+                psi.ArgumentList.Add("-Dfile.encoding=UTF-8");
+                psi.ArgumentList.Add("-jar");
+                psi.ArgumentList.Add(jar);
+                psi.ArgumentList.Add("dec");
+                psi.ArgumentList.Add("--password");
+                psi.ArgumentList.Add(password);
+                psi.ArgumentList.Add("-o");
+                psi.ArgumentList.Add(outDir);
+                psi.ArgumentList.Add(src);
                 using var p = Process.Start(psi);
-                if (p == null) continue;
+                if (p == null) return null;
                 var stdoutTask = p.StandardOutput.ReadToEndAsync(ct);
                 var stderrTask = p.StandardError.ReadToEndAsync(ct);
                 await p.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromMinutes(20), ct);
@@ -1693,8 +1782,7 @@ public class ExtractionRunner
         Process p = null;
         try
         {
-            var pArg = password == null ? "-p" : $"-p\"{password}\"";
-            var psi = new ProcessStartInfo(_engines.SevenZip, $"x -y -bsp1 {pArg} -o\"{outDir}\" \"{src}\"")
+            var psi = new ProcessStartInfo(_engines.SevenZip)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -1702,6 +1790,12 @@ public class ExtractionRunner
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
+            psi.ArgumentList.Add("x");
+            psi.ArgumentList.Add("-y");
+            psi.ArgumentList.Add("-bsp1");
+            psi.ArgumentList.Add(password == null ? "-p" : "-p" + password);
+            psi.ArgumentList.Add("-o" + outDir);
+            psi.ArgumentList.Add(src);
             p = Process.Start(psi);
             if (p == null)
             {
