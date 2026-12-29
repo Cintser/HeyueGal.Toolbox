@@ -231,6 +231,28 @@ document.getElementById('cropApply').addEventListener('click', () => {
 });
 cropMask.addEventListener('click', e => { if (e.target.id === 'cropMask') closeMask('cropMask'); });
 
+const lookBg = document.getElementById('lookBg');
+const lookCard = document.getElementById('lookCard');
+const lookBlur = document.getElementById('lookBlur');
+function applyLookSettings(bg, card, blur) {
+  bg = Math.max(0, Math.min(100, Number.isFinite(+bg) ? Math.round(+bg) : 38));
+  card = Math.max(0, Math.min(100, Number.isFinite(+card) ? Math.round(+card) : 38));
+  blur = Math.max(0, Math.min(100, Number.isFinite(+blur) ? Math.round(+blur) : 70));
+  root.style.setProperty('--bg-dim', ((100 - bg) / 100).toFixed(2));
+  root.style.setProperty('--card-tint', (100 - card) + '%');
+  root.style.setProperty('--card-blur', (blur * 0.2) + 'px');
+  lookBg.value = bg; lookCard.value = card; lookBlur.value = blur;
+  document.getElementById('lookBgVal').textContent = bg + '%';
+  document.getElementById('lookCardVal').textContent = card + '%';
+  document.getElementById('lookBlurVal').textContent = blur + '%';
+}
+function pushLookLive() { applyLookSettings(lookBg.value, lookCard.value, lookBlur.value); }
+function saveLook() {
+  if (IS_HOST) callHost('settings.save', { bgBrightness: +lookBg.value, cardBrightness: +lookCard.value, cardBlur: +lookBlur.value }).catch(() => {});
+}
+[lookBg, lookCard, lookBlur].forEach(el => { el.addEventListener('input', pushLookLive); el.addEventListener('change', saveLook); });
+applyLookSettings(38, 38, 70);
+
 document.getElementById('lockToggle').addEventListener('click', function () {
   this.classList.toggle('on');
   const locked = this.classList.contains('on');
@@ -402,6 +424,12 @@ let hostPwPath = '';
 let recBusy = false;
 let recWLPath = '';
 let recMode = 'dict';
+let recTab = 'dict';
+function syncRecMode() {
+  if (recTab === 'dict') recMode = 'dict';
+  else if (recTab === 'length') recMode = 'brute';
+  else if (recTab === 'range') recMode = document.getElementById('recMaskInput').value.trim() ? 'mask' : 'brute';
+}
 document.getElementById('recoverBtn').addEventListener('click', () => {
   if (!IS_HOST || !hostPwPath) return;
   document.getElementById('recFile').textContent = hostPwPath;
@@ -413,14 +441,11 @@ document.getElementById('recoverBtn').addEventListener('click', () => {
 function selectRecTab(name) {
   document.querySelectorAll('#recTabs .rec-tab').forEach(t => t.classList.toggle('on', t.dataset.rtab === name));
   document.querySelectorAll('#recMask .rec-pane').forEach(p => p.classList.toggle('on', p.dataset.rpane === name));
+  recTab = name;
+  syncRecMode();
 }
 document.querySelectorAll('#recTabs .rec-tab').forEach(t => t.addEventListener('click', () => { if (!recBusy) selectRecTab(t.dataset.rtab); }));
-document.querySelectorAll('#recSeg .seg-btn').forEach(b => b.addEventListener('click', () => {
-  if (recBusy) return;
-  recMode = b.dataset.rmode;
-  document.querySelectorAll('#recSeg .seg-btn').forEach(x => x.classList.toggle('on', x === b));
-  selectRecTab(recMode === 'dict' ? 'dict' : 'range');
-}));
+document.getElementById('recMaskInput').addEventListener('input', () => { if (!recBusy) syncRecMode(); });
 document.querySelectorAll('#recMask .chk').forEach(el => el.addEventListener('click', e => {
   if (recBusy) return;
   const box = el.querySelector('i') || el;
@@ -436,16 +461,8 @@ document.getElementById('recPickWL').addEventListener('click', async () => {
     }
   } catch (e) { toast(e.message); }
 });
-document.getElementById('gpuPickHash').addEventListener('click', async () => {
-  if (recBusy) return;
-  try {
-    const picked = await callHost('pickFile');
-    if (picked && picked.length) document.getElementById('gpuHash').value = picked[0];
-  } catch (e) { toast(e.message); }
-});
 document.getElementById('gpuStart').addEventListener('click', async () => {
   if (recBusy || !hostPwPath) return;
-  const hashFile = document.getElementById('gpuHash').value.trim();
   recBusy = true;
   const hint = document.getElementById('recHint');
   hint.style.color = 'var(--muted)';
@@ -453,7 +470,7 @@ document.getElementById('gpuStart').addEventListener('click', async () => {
   document.getElementById('recStart').disabled = true;
   document.getElementById('recStop').style.display = '';
   try {
-    const res = await callHost('pw.recover', { path: hostPwPath, options: { mode: 'gpu', hashFilePath: hashFile, wordlistPath: recWLPath } });
+    const res = await callHost('pw.recover', { path: hostPwPath, options: { mode: 'gpu', wordlistPath: recWLPath } });
     if (res && res.found) {
       hint.style.color = 'var(--ok)';
       hint.textContent = '已找到密码：' + res.password + '（' + res.message + '）';
@@ -512,7 +529,6 @@ document.getElementById('recStart').addEventListener('click', async () => {
     charset: charset || '0123456789',
     rulesText: document.getElementById('recRules').value,
     autoSave: document.getElementById('recAutoSave').classList.contains('on'),
-    hashFilePath: document.getElementById('gpuHash').value,
     minLen: parseInt(document.getElementById('recMin').value, 10) || 1,
     maxLen: parseInt(document.getElementById('recMax').value, 10) || 6,
     threads: parseInt(document.getElementById('recThreads').value, 10) || 8
@@ -1077,11 +1093,19 @@ document.getElementById('anFileBox').addEventListener('click', async () => {
 document.getElementById('propClose').addEventListener('click', () => closeMask('propMask'));
 document.getElementById('propMask').addEventListener('click', e => { if (e.target.id === 'propMask') closeMask('propMask'); });
 document.getElementById('wcontent').addEventListener('click', e => {
+  const wlink = e.target.closest ? e.target.closest('a') : null;
+  if (wlink) {
+    e.preventDefault();
+    const href = wlink.href || '';
+    if (/^(https?:|mailto:)/i.test(href)) window.open(href, '_blank');
+    return;
+  }
   if (e.target.tagName === 'IMG') {
     document.getElementById('imgBig').src = e.target.src;
     openMask('imgMask');
   }
 });
+document.getElementById('imgClose').addEventListener('click', e => { e.stopPropagation(); closeMask('imgMask'); });
 document.getElementById('imgMask').addEventListener('click', () => closeMask('imgMask'));
 
 document.getElementById('inst2008').addEventListener('click', function () {
@@ -1140,7 +1164,7 @@ function renderWiki(st) {
   const cats = document.getElementById('wcats');
   const content = document.getElementById('wcontent');
   const meta = document.getElementById('syncMeta');
-  if (st && st.syncedAt) meta.textContent = '上次同步 ' + st.syncedAt;
+  if (st && st.syncedAt) meta.textContent = '上次同步 ' + st.syncedAt + (st.version ? ' · 数据 ' + st.version : '');
   cats.innerHTML = '';
   if (!wikiPages.length) {
     content.innerHTML = '<p>暂无 Wiki 数据，点击右上角「同步数据」重试。</p>';
@@ -1308,6 +1332,15 @@ function handleHostEvent(name, data) {
       break;
     }
     case 'task': applyTaskSnapshot(data); break;
+    case 'ratings': {
+      // 后台 24 小时评分刷新推送：合并进内存评分表并刷新导航页
+      const r = data && data.ratings;
+      if (r) {
+        Object.keys(r).forEach(k => { nvRatings[k] = r[k] || null; });
+        if (nvData) renderNav();
+      }
+      break;
+    }
     case 'askPassword': handleHostAskPassword(data); break;
     case 'analyze': handleAnalyzeEvent(data); break;
     case 'pw.progress': {
@@ -1329,6 +1362,7 @@ function applyHostState(st) {
   if (st.version) document.getElementById('appVer').textContent = 'v' + st.version;
   if (s.updateRepo) document.getElementById('repoVal').textContent = s.updateRepo;
   if (s.theme) setTheme(s.theme);
+  applyLookSettings(s.bgBrightness == null ? 38 : s.bgBrightness, s.cardBrightness == null ? 38 : s.cardBrightness, s.cardBlur == null ? 70 : s.cardBlur);
   if (s.customBg) {
     customBg.url = s.customBg;
     customBg.fx = 0; customBg.fy = 0; customBg.zoom = 1;
@@ -1513,21 +1547,81 @@ function renderNav() {
     nvFetchRatings(items).then(() => { if (nvData) renderNav(); });
   }
 }
+let nvVersion = '';
+let nvUpdatedAt = '';
+let nvUpdateChecked = false;
+let nvRefreshing = false;
+
 async function loadNav() {
   if (nvData || nvLoading) return;
   nvLoading = true;
   renderNav();
   try {
-    let txt;
-    if (IS_HOST) txt = await callHost('nav.fetch');
-    else txt = await (await fetch(NV_URL)).text();
+    let txt = '';
+    if (IS_HOST) {
+      // 优先读本地缓存，缓存不存在时才联网拉取
+      const c = await callHost('nav.cache').catch(() => null);
+      if (c && c.text) { txt = c.text; nvVersion = c.version || ''; nvUpdatedAt = c.updatedAt || ''; }
+      if (!txt) {
+        const r = await callHost('nav.fetch');
+        if (typeof r === 'string') txt = r;
+        else if (r && r.text) { txt = r.text; nvVersion = r.version || ''; nvUpdatedAt = r.updatedAt || ''; }
+      }
+    } else {
+      txt = await (await fetch(NV_URL)).text();
+    }
     nvData = JSON.parse(txt);
   } catch (e) {
     nvData = null;
   }
   nvLoading = false;
   renderNav();
+  if (nvData) checkNavDataUpdate();
 }
+
+async function checkNavDataUpdate() {
+  if (!IS_HOST || nvUpdateChecked) return;
+  nvUpdateChecked = true;
+  try {
+    const r = await callHost('data.check');
+    const btn = document.getElementById('nvRefresh');
+    if (btn && r && r.nav && r.nav.hasUpdate) {
+      btn.classList.add('hasupd');
+      btn.title = '发现新数据 ' + r.nav.latest + '（当前 ' + (r.nav.current || '—') + '）';
+    }
+  } catch (e) { }
+}
+
+document.getElementById('nvRefresh').addEventListener('click', async () => {
+  if (nvRefreshing) return;
+  if (!IS_HOST) { toast('演示模式：已是最新导航数据'); return; }
+  const btn = document.getElementById('nvRefresh');
+  const txtEl = document.getElementById('nvRefreshTxt');
+  const icoEl = document.getElementById('nvRefreshIco');
+  nvRefreshing = true;
+  btn.disabled = true;
+  icoEl.classList.add('spin');
+  txtEl.textContent = '更新中…';
+  try {
+    const r = await callHost('nav.fetch');
+    const payload = typeof r === 'string' ? r : (r && r.text) || '';
+    if (!payload) throw new Error('返回数据为空');
+    nvData = JSON.parse(payload);
+    nvVersion = (r && r.version) || '';
+    nvUpdatedAt = (r && r.updatedAt) || '';
+    btn.classList.remove('hasupd');
+    btn.title = '导航数据' + (nvVersion ? ' ' + nvVersion : '') + (nvUpdatedAt ? ' · ' + nvUpdatedAt : '');
+    renderNav();
+    toast('导航数据已更新' + (nvVersion ? '（' + nvVersion + '）' : ''));
+  } catch (e) {
+    toast('更新失败：' + e.message);
+  } finally {
+    nvRefreshing = false;
+    btn.disabled = false;
+    icoEl.classList.remove('spin');
+    txtEl.textContent = '更新数据';
+  }
+});
 
 function openNvDetail(cat, uid) {
   const items = (nvData && nvData[cat]) || [];
