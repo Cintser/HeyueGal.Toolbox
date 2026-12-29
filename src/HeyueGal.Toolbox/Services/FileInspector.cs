@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -57,11 +58,82 @@ public static class AppAssets
         }
     }
 
+    private static int _packState;
+
+    private static bool TryInstallFromPack()
+    {
+        if (_packState == 1) return true;
+        if (_packState == 2) return false;
+        var pack = Path.Combine(AppContext.BaseDirectory, "resources.pak");
+        if (!File.Exists(pack))
+        {
+            _packState = 2;
+            return false;
+        }
+        try
+        {
+            var webRoot = Path.Combine(AppPaths.DataDir, "wwwroot");
+            var engRoot = Path.Combine(AppPaths.DataDir, "engine");
+            string token;
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            using (var fs = File.OpenRead(pack))
+            {
+                token = "pack-" + Convert.ToHexString(sha.ComputeHash(fs));
+            }
+            var webStamp = Path.Combine(webRoot, ".stamp");
+            var engStamp = Path.Combine(engRoot, ".stamp");
+            var installed = File.Exists(webStamp) && File.ReadAllText(webStamp) == token
+                            && File.Exists(engStamp) && File.ReadAllText(engStamp) == token
+                            && File.Exists(Path.Combine(webRoot, "index.html"))
+                            && File.Exists(Path.Combine(engRoot, "7zip", "7z.exe"));
+            if (!installed)
+            {
+                foreach (var dir in new[] { webRoot, engRoot })
+                {
+                    try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+                }
+                Directory.CreateDirectory(webRoot);
+                Directory.CreateDirectory(engRoot);
+                using var zip = System.IO.Compression.ZipFile.OpenRead(pack);
+                foreach (var entry in zip.Entries)
+                {
+                    if (string.IsNullOrEmpty(entry.Name)) continue;
+                    var name = entry.FullName.Replace('\\', '/');
+                    string dest;
+                    if (name.StartsWith("wwwroot/", StringComparison.Ordinal))
+                        dest = Path.Combine(webRoot, name.Substring(8).Replace('/', Path.DirectorySeparatorChar));
+                    else if (name.StartsWith("tools/", StringComparison.Ordinal))
+                        dest = Path.Combine(engRoot, name.Substring(6).Replace('/', Path.DirectorySeparatorChar));
+                    else continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    entry.ExtractToFile(dest, true);
+                }
+                File.WriteAllText(webStamp, token);
+                File.WriteAllText(engStamp, token);
+            }
+            try { File.Delete(pack); } catch { }
+            _packState = 1;
+            Logger.Write("resource pack installed to AppData and removed");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("pack install failed: " + ex.Message);
+            _packState = 2;
+            return false;
+        }
+    }
+
     private static string ExtractResources(string prefix, string root)
     {
         var asm = Assembly.GetExecutingAssembly();
         var stamp = CurrentStamp(asm);
         var stampFile = Path.Combine(root, ".stamp");
+        var names = asm.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+        if (names.Count == 0)
+        {
+            return root;
+        }
         if (Directory.Exists(root) && File.Exists(stampFile) && File.ReadAllText(stampFile) == stamp)
         {
             return root;
@@ -74,9 +146,8 @@ public static class AppAssets
         {
         }
         Directory.CreateDirectory(root);
-        foreach (var name in asm.GetManifestResourceNames())
+        foreach (var name in names)
         {
-            if (!name.StartsWith(prefix, StringComparison.Ordinal)) continue;
             var rel = name.Substring(prefix.Length).Replace('/', Path.DirectorySeparatorChar);
             var dest = Path.Combine(root, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
@@ -127,11 +198,13 @@ public static class AppAssets
 
     public static string ExtractWebRoot()
     {
+        if (TryInstallFromPack()) return Path.Combine(AppPaths.DataDir, "wwwroot");
         return ExtractResources("wwwroot/", Path.Combine(AppPaths.DataDir, "wwwroot"));
     }
 
     public static string EnsureEngines()
     {
+        if (TryInstallFromPack()) return Path.Combine(AppPaths.DataDir, "engine");
         return ExtractResources("tools/", Path.Combine(AppPaths.DataDir, "engine"));
     }
 }
