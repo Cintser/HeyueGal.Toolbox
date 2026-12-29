@@ -45,6 +45,7 @@ public class AppSettings
     public int CardBlur { get; set; } = 70;
     public string ArchprPath { get; set; } = "";
     public string AfterAction { get; set; } = "仅通知";
+    public bool ModulesEnabled { get; set; } = false;
 }
 
 public class DataMeta
@@ -107,6 +108,7 @@ public static class AppPaths
     public static string NavMetaFile => Path.Combine(DataDir, "nav-meta.json");
     public static string RatingsCacheFile => Path.Combine(DataDir, "ratings-cache.json");
     public static string RatingsMetaFile => Path.Combine(DataDir, "ratings-meta.json");
+    public static string ModulesDir => Path.Combine(DataDir, "modules");
     public static string WebViewDataDir => Path.Combine(DataDir, "WebView2");
 }
 

@@ -157,6 +157,7 @@ GitHub 仓库 `Cintser/HeyueGal.Toolbox`：源码、`ui-mock.html`、`promo.html
 - 宿主 → 前端（响应）：`{ id, ok: true, data }` 或 `{ id, ok: false, error }`。
 - 宿主 → 前端（事件）：`{ event: string, data }`。
 - 未知 action 返回错误「未知操作：xxx」；每个 action 写一行日志 `action <name>`。
+- **协议版本预留（B22，阶段 2B 前端接缝）**：`callHost(action, payload, protocolVersion)` 默认 `protocolVersion=1`，全部既有调用点（57 处）仍发 v1 旧信封 `{id, action, payload}`（不带 `protocolVersion` 字段）；显式传 `>=2` 时发 v2 请求信封 `{type:"request", protocolVersion, requestId, action, params}`，响应侧识别 `{type:"response", requestId, status:"ok"|"error", data, error:{code,message}}`（错误对象挂 `.code`）；事件 `{type:"event", protocolVersion:2, event, data}` 与 v1 事件共用 `event/data` 字段解析。契约见 `docs/architecture/module-api.md` v1.1 §1。
 
 ### 6.2 请求动作（前端已使用的全部 action）
 
@@ -425,6 +426,8 @@ GitHub 仓库 `Cintser/HeyueGal.Toolbox`：源码、`ui-mock.html`、`promo.html
   - 导航页 `page-nav`：原站布局重绘；`nv-grid` 卡片、星标评分（只读）、分类筛选、搜索、排序、列数；详情弹层 `nvDetailMask`。
   - 环境页、设置页（主题卡、比例锁定开关、输出目录选择、完成后动作循环切换、检查更新、更新源显示、自定义背景选择/清除）。
   - 关于弹层 `helpMask`：版本、访问官网、交流群入口 → `groupMask` 三张外链卡片（qm.qq.com）。
+  - **模块接缝（B22，阶段 2B）**：`applyHostState` 读取 `init.modules`（缺失或 `[]` 均零效果）；`registerModulePages(modules)` 仅在非空时按模块创建侧栏 `.nav[data-page="mod-<id>"]` 与 `<section class="page" id="page-mod-<id>">`，`removeModulePages(id)` 反向移除并回设置页；`go(name)` 对动态页用 `moduleNavIndex(name)` 计算滑块位置（既有 6 页仍查 `pageIds`，位移不变）。设置页新增默认 `display:none` 的 `#moduleSection`（含 `#moduleList`），仅在已注册模块页数 > 0 或已渲染模块列表非空时显示，无模块时不可见、不可 Tab。ui-mock.html 同步同一套容器与函数。
+  - **模块管理页（B23，阶段 3 静态 UI + mock）**：`renderModuleSection(modules)` 渲染 `#moduleList` 中的 `.mod-card[data-mod-id][data-state]`：图标（`icon` → `MODULE_ICONS`：gamepad/palette/sync/box 兜底）、名称 `.mod-name`、版本 `.mod-ver`（`v` 前缀）、大小 `.mod-size`（`fmtSize`）、状态 chip `.mod-chip`（`MODULE_STATE_META` 11 态：未安装 done / 下载中 accent / 待安装 accent / 安装中 accent / 更新中 accent / 已安装 accent / 已启用 ok / 已停用 done / 安装失败 err / 不兼容 warn / 卸载中 accent）、描述 `.mod-desc`、新版本提示 `.mod-note.update`（`updateAvailable`+`latestVersion`）、进度条 `.mod-progress`（`moduleProgressInfo`：downloading 按 `progress` 百分比、pending_install 100%、installing/updating 无进度/uninstalling 为不确定态 `.indet`）、失败原因行 `.mod-err`（`moduleErrorText`：安装失败/不兼容/启动失败 + 文案（错误码））、底部说明 `.mod-note` 与按钮 `.mod-acts`（`moduleActions`：未安装→安装；已安装/已停用→启用+卸载（有更新时先「更新」）；已启用→停用+卸载（有更新时先「更新」）；安装失败/已安装带 error→重试+卸载；不兼容→卸载；过渡态无按钮）。按钮带 `aria-label="<模块名> <动作>"`，焦点环走全局 `:focus-visible`，无新弹层（Esc/焦点沿用 B8）。宿主模式暂不调用 `module.list`（按任务仅静态 UI + 本地 mock 驱动）；`ui-mock.html` 内置 3 个演示模块（游戏中心 not_installed、主题工坊 enabled+可更新、存档同步 install_failed）并内置 `mockModuleAct` 状态流转（安装/启用/停用/更新/卸载/重试，含进度计时）；`window.__mockModuleSetState(id,state,patch)` 仅供测试切态。
   - 通用：`toast`、`openMask/closeMask`（`maskFocusBack` 记录触发元素，关闭后回退焦点）、`Escape` 分层关闭：`recMask`→`closeRecMask()`、`pwMask`→`dismissPw()`（有 `hostPwPending` 时按取消处理：复位并 `password.answer{value:null}`）、`dirMask`→`finishDir(null)`，其余（`batchMask/helpMask/cropMask/propMask/imgMask/nvDetailMask/groupMask`）逐个 `closeMask`；遮罩点击：`pwMask`=dismissPw、`recMask`=closeRecMask，其余弹层既有遮罩点击关闭；全局 `drop`/点击事件细节。
 - **卡片玻璃效果（当前实验值）**：`.card`（分析页三张卡、任务卡）与 `.nv-card` 使用 `background: color-mix(in srgb, var(--panel) 62%, transparent)` + `backdrop-filter: blur(14px) saturate(1.25)`。
 
@@ -483,6 +486,33 @@ dotnet publish src/HeyueGal.Toolbox -c Release -r win-x64 --self-contained true 
 - ~~WinZip AES 的**解密解包**未实现（只做密码校验）。~~ 已实现（2026-12-29 A1）；**仍未验证**：>4 GB 真实大文件与 AES 加密的 ZIP64 组合样本（磁盘空间不足未生成）、GUI 实机。
 - 未在多种分辨率/DPI、多显示器、Windows 10（DWM 圆角回退）上做系统回归；未做长时间大文件（>2 分钟 7z 超时）压力测试。
 - 未做代码签名；无自动化单测/集成测试工程，`--cli` 是唯一的回归入口。
+
+### 14.1 前端回归基线（dump-dom 断言清单，B22 固化）
+
+> 方法：`node --check app.js` + 提取 ui-mock 内联 `<script>` 逐个 `node --check`；无头 Chrome（`--headless=new --disable-gpu --allow-file-access-from-files --window-size=1298,816 --virtual-time-budget=4000 --dump-dom`）运行测试副本（移除 CSP meta、注入 `*{transition:none!important;animation:none!important}`、index 注入 `window.chrome.webview` 桩模拟 `init` 返回），断言结果写入 `#logic-result` 后提取比对。行号/函数名以当前 `app.js` 为准。
+
+| # | 断言项 | 基线期望值 |
+|---|---|---|
+| 1 | 静态语法 | `node --check app.js` 通过；ui-mock 两个内联脚本 `node --check` 通过 |
+| 2 | 宿主 `init`（`modules:[]` 与旧宿主无 `modules` 字段两种）可见快照 | 可见元素数 / 元素签名哈希 / `#win` 可见文本哈希 / 文本长度 与改动前基线一致：`86 / 1b5d5d8f / 8fd93309 / 106`；DOM 全文 diff 仅新增隐藏 `#moduleSection` 块（6 行），`removed=0` |
+| 3 | `#moduleSection` 默认隐藏 | 元素存在；computed `display:none`；`offsetParent=null`；`getClientRects().length=0`；不进入 `#win` 的可见 `innerText` |
+| 4 | 导航与页面数 | `.rail .nav` = 6；`[id^="page-mod-"]` = 0；`#pill` `transform=translateY(0px)`（初始页任务页） |
+| 5 | 接缝空操作 | `registerModulePages([])`、`removeModulePages('nope')` 后可见快照与导航数均与基线一致 |
+| 6 | 默认信封不变 | `callHost('probe',{a:1})` 发出的报文严格为 `{id, action:"probe", payload:{a:1}}`（无 `protocolVersion`、无 `type`）；v1 成功 `{id,ok:true,data}` 解析为 `data`，v1 失败 `{id,ok:false,error}` reject 为 `Error(error)` |
+| 7 | v2 预留路径 | `callHost('probe',{a:2},2)` 发出 `{type:"request", protocolVersion:2, requestId, action:"probe", params:{a:2}}`；v2 成功响应解析为 `data`；v2 错误响应 reject 且 `.code` 为 `bad_request`、`.message` 为「参数错误」 |
+| 8 | 演示模式（ui-mock.html） | 可见快照与基线一致：`173 / 84edfeb6 / fb95270f / 316`（**B22 时点**；B23 起 mock 演示模式新增可见模块管理分区，此条仅适用于 B22 前基线，index 宿主 `init.modules=[]` 路径不受影响仍为 #2） |
+| 9 | 接缝非空路径（临时变体，`init.modules=[{id:'demo',name:'演示模块'}]`） | 导航 7 项且含 `mod-demo`（文本「演示模块」）；`#page-mod-demo` 存在；`#moduleSection` 显示；点击模块导航 `#pill=translateY(396px)`、`page.active=page-mod-demo`；`removeModulePages('demo')` 后导航 6、模块页 0、`#moduleSection` 恢复 `display:none`、当前页回 `page-settings`、`#pill=translateY(330px)` |
+
+### 14.2 模块管理页验证记录（B23）
+
+- 语法：`node --check app.js` 通过；ui-mock 内联脚本 2 个均 `node --check` 通过。
+- 状态矩阵 15 例（11 态 + 已安装带 error/启动失败、已安装有更新、已启用有更新）：`renderModuleSection` 在 index（注入 15 个模块，`#moduleSection` 由 `none`→`block`，渲染 15 张卡；再传 `[]` 恢复 `none`、卡片 0）与 mock（`__mockModuleSetState` 逐态切换）**全部 PASS**；字段/图标/版本/大小/描述/`aria-label` 断言通过。
+- mock 初始 3 张卡：游戏中心 `not_installed`（未安装，安装*）；主题工坊 `enabled`（已启用，有新版本 1.0.0 可用，更新*/停用/卸载）；存档同步 `install_failed`（安装失败：安装包校验失败（sha256 不一致）（integrity_failed），重试*/卸载）。
+- mock 点击流程（虚拟时间）：游戏中心 安装→下载中 0%→50%→待安装 100%→安装中（不确定条）→已安装（启用*/卸载）→启用→已启用（停用/卸载）→停用→已停用（启用*/卸载）→卸载→卸载中→未安装；主题工坊 更新→更新中 0%→已启用 v1.0.0（新版本提示消失）；存档同步 重试→下载中→已安装（失败原因行清空）。
+- index 宿主基线（`init.modules=[]`）复跑仍为 `86/1b5d5d8f/8fd93309/106`，`#moduleSection` `display:none`、卡片 0、导航 6。
+- 截图 14 张：`.workbuddy/tmp/c-verify/b23/`（`b23-state-01…11-*.png` 11 态 + `b23-theme-{night,yin,day}.png` 三主题）；留痕文本 5 份同目录。
+
+
 
 ---
 

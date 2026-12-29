@@ -15,6 +15,8 @@ namespace HeyueGal.Toolbox;
 
 public partial class MainWindow : Window
 {
+    private int _clientProtocol = 1;
+
     private readonly JsonSerializerOptions _json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -575,51 +577,115 @@ public partial class MainWindow : Window
 
     private void PostEvent(string name, object data)
     {
-        Post(new Dictionary<string, object> { ["event"] = name, ["data"] = data });
+        if (_clientProtocol == 2)
+            Post(new Dictionary<string, object> { ["type"] = "event", ["protocolVersion"] = 2, ["event"] = name, ["data"] = data });
+        else
+            Post(new Dictionary<string, object> { ["event"] = name, ["data"] = data });
     }
 
     private async void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         int id = 0;
+        int protocol = 1;
         string action = "";
         JsonElement payload = default;
+        bool isV2 = false;
         try
         {
             using var doc = JsonDocument.Parse(e.WebMessageAsJson);
             var root = doc.RootElement;
-            if (root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number) id = idEl.GetInt32();
+            if (root.ValueKind != JsonValueKind.Object) return;
+
+            if (root.TryGetProperty("protocolVersion", out var pvEl) && pvEl.ValueKind == JsonValueKind.Number)
+            {
+                var pv = pvEl.GetInt32();
+                if (pv >= 2) { protocol = pv; isV2 = true; }
+            }
+
+            if (isV2)
+            {
+                if (root.TryGetProperty("requestId", out var ridEl) && ridEl.ValueKind == JsonValueKind.Number) id = ridEl.GetInt32();
+            }
+            else
+            {
+                if (root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number) id = idEl.GetInt32();
+            }
+
             if (root.TryGetProperty("action", out var actEl)) action = actEl.GetString() ?? "";
-            if (root.TryGetProperty("payload", out var pl) && pl.ValueKind == JsonValueKind.Object) payload = pl.Clone();
+            if (isV2)
+            {
+                if (root.TryGetProperty("params", out var pr) && pr.ValueKind == JsonValueKind.Object) payload = pr.Clone();
+                else if (root.TryGetProperty("payload", out var pl2) && pl2.ValueKind == JsonValueKind.Object) payload = pl2.Clone();
+            }
+            else
+            {
+                if (root.TryGetProperty("payload", out var pl) && pl.ValueKind == JsonValueKind.Object) payload = pl.Clone();
+            }
         }
         catch
         {
             return;
         }
-        Logger.Write("action " + action);
+
+        if (isV2)
+        {
+            if (protocol != 2)
+            {
+                Logger.Write("action " + action + " protocol_unsupported: " + protocol);
+                PostV2Error(id, "protocol_unsupported", "不支持的协议版本：" + protocol);
+                return;
+            }
+            _clientProtocol = 2;
+        }
+        else
+        {
+            _clientProtocol = 1;
+        }
+
+        Logger.Write("action " + action + (isV2 ? " (v2)" : ""));
         try
         {
             var data = await DispatchAsync(action, payload);
-            Post(new Dictionary<string, object> { ["id"] = id, ["ok"] = true, ["data"] = data });
+            if (isV2) PostV2Ok(id, data);
+            else Post(new Dictionary<string, object> { ["id"] = id, ["ok"] = true, ["data"] = data });
         }
         catch (Exception ex)
         {
             Logger.Write("action " + action + " failed: " + ex.Message);
-            Post(new Dictionary<string, object> { ["id"] = id, ["ok"] = false, ["error"] = ex.Message });
+            if (isV2) PostV2Error(id, "action_failed", ex.Message);
+            else Post(new Dictionary<string, object> { ["id"] = id, ["ok"] = false, ["error"] = ex.Message });
         }
     }
 
-    private static string GetString(JsonElement p, string name)
+    private void PostV2Ok(int requestId, object data)
     {
-        if (p.ValueKind != JsonValueKind.Object) return null;
-        if (!p.TryGetProperty(name, out var el)) return null;
-        return el.ValueKind == JsonValueKind.String ? el.GetString() : null;
+        Post(new Dictionary<string, object>
+        {
+            ["type"] = "response",
+            ["protocolVersion"] = 2,
+            ["requestId"] = requestId,
+            ["status"] = "ok",
+            ["data"] = data,
+            ["error"] = null
+        });
     }
 
-    private static int ClampPercent(JsonElement el)
+    private void PostV2Error(int requestId, string code, string message)
     {
-        var v = el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var i) ? i : 0;
-        return Math.Max(0, Math.Min(100, v));
+        Post(new Dictionary<string, object>
+        {
+            ["type"] = "response",
+            ["protocolVersion"] = 2,
+            ["requestId"] = requestId,
+            ["status"] = "error",
+            ["data"] = null,
+            ["error"] = new Dictionary<string, object> { ["code"] = code, ["message"] = message }
+        });
     }
+
+    private static string GetString(JsonElement p, string name) => CoreUtils.GetString(p, name);
+
+    private static int ClampPercent(JsonElement el) => CoreUtils.ClampPercent(el);
 
     private async Task<object> DispatchAsync(string action, JsonElement payload)
     {
@@ -647,8 +713,13 @@ public partial class MainWindow : Window
                     },
                     wiki = _wiki,
                     runtime = RuntimeService.Scan(),
-                    engines = _engines.Describe()
+                    engines = _engines.Describe(),
+                    modules = ModuleHost.List().Modules
                 };
+            }
+            case "module.list":
+            {
+                return ModuleHost.List();
             }
             case "window":
             {
@@ -1046,14 +1117,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private static string RatingKeyOf(JsonElement it)
-    {
-        var uid = it.TryGetProperty("uid", out var u) && u.ValueKind == JsonValueKind.String ? (u.GetString() ?? "").Trim() : "";
-        if (uid.Length > 0) return "uid:" + uid;
-        var name = it.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? (n.GetString() ?? "") : "";
-        var url = it.TryGetProperty("url", out var l) && l.ValueKind == JsonValueKind.String ? (l.GetString() ?? "") : "";
-        return "site:" + name + "_" + System.Text.RegularExpressions.Regex.Replace(url, @"\s+", "_");
-    }
+    private static string RatingKeyOf(JsonElement it) => CoreUtils.RatingKeyOf(it);
 
     /// <summary>后台评分刷新：读取缓存的导航数据生成全部评分键，分批实时拉取评分，写缓存并推送给界面。</summary>
     private async Task RefreshRatingsAsync(bool pushEvent)
@@ -1116,17 +1180,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private static string TryReadText(string path)
-    {
-        try
-        {
-            return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+    private static string TryReadText(string path) => CoreUtils.TryReadText(path);
 
     private const string PagesDataBase = "https://cintser.github.io/HeyueGal.Toolbox/data/";
     private const string LegacyNavUrl = "https://heyue-org.github.io/web/assets/nav-pages/data.json";
@@ -1207,11 +1261,7 @@ public partial class MainWindow : Window
         return res;
     }
 
-    private static string Sha256Hex(string text)
-    {
-        using var sha = System.Security.Cryptography.SHA256.Create();
-        return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
-    }
+    private static string Sha256Hex(string text) => CoreUtils.Sha256Hex(text);
 
     /// <summary>从 manifest 读取指定数据项的 version 与 sha256（并发竞速取第一个可用 manifest）。</summary>
     private async Task<(string sha, string version)> GetManifestDigestAsync(string key)
@@ -1249,12 +1299,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private static bool IsNewer(string latest, string current)
-    {
-        if (string.IsNullOrWhiteSpace(latest) || string.IsNullOrWhiteSpace(current)) return false;
-        if (Version.TryParse(latest, out var lv) && Version.TryParse(current, out var cv)) return lv > cv;
-        return string.CompareOrdinal(latest, current) > 0;
-    }
+    private static bool IsNewer(string latest, string current) => CoreUtils.IsNewer(latest, current);
 
     private async Task<string> AskPasswordAsync(string file, string layer)
     {

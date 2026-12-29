@@ -669,6 +669,31 @@ html[data-host="1"] body{background:var(--bg)}
 .grp-text{display:flex;flex-direction:column;gap:2px}
 .grp-text b{font-size:13.5px;color:var(--text);font-weight:600}
 .grp-text small{font-size:11px;color:var(--muted)}
+.mod-list{display:flex;flex-direction:column}
+.mod-card{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.mod-card:first-child{border-top:0}
+.mod-ico{width:38px;height:38px;border-radius:11px;flex:none;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}
+.mod-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.mod-top{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.mod-name{font-size:13px;font-weight:600}
+.mod-ver{font-size:11px;color:var(--dim);font-family:"Cascadia Mono",Consolas,monospace}
+.mod-size{font-size:11px;color:var(--dim)}
+.mod-chip{margin-left:auto}
+.mod-chip.ok{color:var(--ok);background:var(--ok-soft)}
+.mod-chip.accent{color:var(--accent);background:var(--accent-soft)}
+.mod-chip.warn{color:var(--warn);background:var(--warn-soft)}
+.mod-chip.err{color:var(--err);background:var(--err-soft)}
+.mod-chip.done{color:var(--muted);background:var(--track)}
+.mod-desc{font-size:11.5px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
+.mod-note{font-size:11px;color:var(--dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mod-note.update{color:var(--accent)}
+.mod-progress{height:4px;border-radius:4px;background:var(--track);overflow:hidden;margin-top:2px}
+.mod-progress i{display:block;height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--accent-2),var(--accent))}
+.mod-progress.indet i{margin-left:0;animation:modflow 1.2s linear infinite}
+@keyframes modflow{0%{margin-left:-38%}100%{margin-left:100%}}
+.mod-err{font-size:11.5px;color:var(--err);line-height:1.5;overflow-wrap:anywhere}
+.mod-foot{display:flex;align-items:center;gap:10px;margin-top:2px;min-height:28px}
+.mod-acts{margin-left:auto;display:flex;gap:6px;flex:none}
 </style>
 </head>
 <body>
@@ -1110,6 +1135,13 @@ html[data-host="1"] body{background:var(--bg)}
               <div><div class="set-label">Wiki 数据</div><div class="set-desc">当前 Wiki 数据版本与上次同步时间</div></div>
               <div class="set-ctl"><span class="val val-wide" id="setWikiState">尚未加载</span></div>
             </div>
+          </div>
+
+          <div class="set-group" id="moduleSection" style="display:none">
+            <div class="set-row">
+              <div><div class="set-label">模块</div><div class="set-desc">管理可选功能模块的安装、启用与更新</div></div>
+            </div>
+            <div class="mod-list" id="moduleList"></div>
           </div>
 
           <div class="set-group">

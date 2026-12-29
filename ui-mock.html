@@ -668,6 +668,31 @@ html[data-host="1"] body{background:var(--bg)}
 .grp-text{display:flex;flex-direction:column;gap:2px}
 .grp-text b{font-size:13.5px;color:var(--text);font-weight:600}
 .grp-text small{font-size:11px;color:var(--muted)}
+.mod-list{display:flex;flex-direction:column}
+.mod-card{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.mod-card:first-child{border-top:0}
+.mod-ico{width:38px;height:38px;border-radius:11px;flex:none;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}
+.mod-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.mod-top{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.mod-name{font-size:13px;font-weight:600}
+.mod-ver{font-size:11px;color:var(--dim);font-family:"Cascadia Mono",Consolas,monospace}
+.mod-size{font-size:11px;color:var(--dim)}
+.mod-chip{margin-left:auto}
+.mod-chip.ok{color:var(--ok);background:var(--ok-soft)}
+.mod-chip.accent{color:var(--accent);background:var(--accent-soft)}
+.mod-chip.warn{color:var(--warn);background:var(--warn-soft)}
+.mod-chip.err{color:var(--err);background:var(--err-soft)}
+.mod-chip.done{color:var(--muted);background:var(--track)}
+.mod-desc{font-size:11.5px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
+.mod-note{font-size:11px;color:var(--dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mod-note.update{color:var(--accent)}
+.mod-progress{height:4px;border-radius:4px;background:var(--track);overflow:hidden;margin-top:2px}
+.mod-progress i{display:block;height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--accent-2),var(--accent))}
+.mod-progress.indet i{margin-left:0;animation:modflow 1.2s linear infinite}
+@keyframes modflow{0%{margin-left:-38%}100%{margin-left:100%}}
+.mod-err{font-size:11.5px;color:var(--err);line-height:1.5;overflow-wrap:anywhere}
+.mod-foot{display:flex;align-items:center;gap:10px;margin-top:2px;min-height:28px}
+.mod-acts{margin-left:auto;display:flex;gap:6px;flex:none}
 </style>
 </head>
 <body>
@@ -1111,6 +1136,13 @@ html[data-host="1"] body{background:var(--bg)}
             </div>
           </div>
 
+          <div class="set-group" id="moduleSection" style="display:none">
+            <div class="set-row">
+              <div><div class="set-label">模块</div><div class="set-desc">管理可选功能模块的安装、启用与更新</div></div>
+            </div>
+            <div class="mod-list" id="moduleList"></div>
+          </div>
+
           <div class="set-group">
             <div class="set-row">
               <div><div class="set-label">恢复默认设置</div><div class="set-desc">主题、自定义背景、三根滑条、完成后动作与开关恢复初始值，默认输出目录会清空</div></div>
@@ -1377,10 +1409,65 @@ const root = document.documentElement;
 function go(name){
   pages.forEach(p=>p.classList.toggle('active', p.id === 'page-' + name));
   navs.forEach(n=>n.classList.toggle('active', n.dataset.page === name));
-  pill.style.transform = 'translateY(' + (pageIds[name] * 66) + 'px)';
+  modulePages.forEach(r=>{
+    r.page.classList.toggle('active', r.page.id === 'page-' + name);
+    r.nav.classList.toggle('active', r.nav.dataset.page === name);
+  });
+  const idx = pageIds[name] != null ? pageIds[name] : moduleNavIndex(name);
+  pill.style.transform = 'translateY(' + (idx * 66) + 'px)';
 }
 navs.forEach(n=>n.addEventListener('click',()=>go(n.dataset.page)));
 document.getElementById('gearBtn').addEventListener('click',()=>go('settings'));
+
+const modulePages = new Map();
+let moduleData = [];
+const MODULE_NAV_ICON = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>';
+function moduleNavIndex(name){
+  const list = [...document.querySelectorAll('.rail .nav')];
+  return Math.max(0, list.findIndex(n=>n.dataset.page === name));
+}
+function syncModuleSection(){
+  const sec = document.getElementById('moduleSection');
+  if(!sec) return;
+  sec.style.display = (modulePages.size || moduleData.length) ? '' : 'none';
+}
+function registerModulePages(modules){
+  const list = Array.isArray(modules) ? modules.filter(m=>m && m.id) : [];
+  if(list.length){
+    const rail = document.querySelector('.rail');
+    const main = document.querySelector('.main');
+    list.forEach(m=>{
+      const id = String(m.id);
+      if(modulePages.has(id)) return;
+      const key = 'mod-' + id;
+      const nav = document.createElement('button');
+      nav.className = 'nav';
+      nav.dataset.page = key;
+      nav.innerHTML = MODULE_NAV_ICON + '<span></span>';
+      nav.querySelector('span').textContent = m.name || id;
+      nav.addEventListener('click',()=>go(key));
+      rail.appendChild(nav);
+      const page = document.createElement('section');
+      page.className = 'page';
+      page.id = 'page-' + key;
+      page.dataset.modId = id;
+      main.appendChild(page);
+      modulePages.set(id, {nav, page});
+    });
+  }
+  syncModuleSection();
+}
+function removeModulePages(id){
+  const key = String(id);
+  const rec = modulePages.get(key);
+  if(rec){
+    if(rec.nav.parentNode) rec.nav.parentNode.removeChild(rec.nav);
+    if(rec.page.parentNode) rec.page.parentNode.removeChild(rec.page);
+    modulePages.delete(key);
+    if(document.querySelector('#page-' + key + '.active')) go('settings');
+  }
+  syncModuleSection();
+}
 
 function toast(text){
   const t = document.createElement('div');
@@ -2235,6 +2322,279 @@ if(mockSetWiki) mockSetWiki.textContent='数据 2026.12.29.1 · 上次同步 202
 if(mockNvRefresh) mockNvRefresh.addEventListener('click',()=>{ toast('演示模式：已是最新导航数据'); });
 document.getElementById('imgClose').addEventListener('click', e=>{ e.stopPropagation(); closeMask('imgMask'); });
 document.getElementById('imgMask').addEventListener('click', ()=>closeMask('imgMask'));
+
+function fmtSize(n){
+  if(n == null || isNaN(n)) return '—';
+  if(n < 1024) return n + ' B';
+  const u = ['KB','MB','GB','TB'];
+  let v = n, i = -1;
+  do { v /= 1024; i++; } while(v >= 1024 && i < u.length - 1);
+  return (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' ' + u[i];
+}
+const MODULE_STATE_META = {
+  not_installed:{label:'未安装',tone:'done'},
+  downloading:{label:'下载中',tone:'accent'},
+  pending_install:{label:'待安装',tone:'accent'},
+  installing:{label:'安装中',tone:'accent'},
+  updating:{label:'更新中',tone:'accent'},
+  installed:{label:'已安装',tone:'accent'},
+  enabled:{label:'已启用',tone:'ok'},
+  disabled:{label:'已停用',tone:'done'},
+  install_failed:{label:'安装失败',tone:'err'},
+  incompatible:{label:'不兼容',tone:'warn'},
+  uninstalling:{label:'卸载中',tone:'accent'}
+};
+const MODULE_BUSY_STATES = {downloading:1,pending_install:1,installing:1,updating:1,uninstalling:1};
+const MODULE_ICONS = {
+  gamepad:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r="1"/><circle cx="18.5" cy="13.5" r="1"/></svg>',
+  palette:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.6-.3-1-.3-1.6 0-.8.7-1.4 1.5-1.4H17a4 4 0 0 0 4-4c0-4.4-4-8.2-9-9.2z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="8" r="1"/><circle cx="15" cy="8.5" r="1"/></svg>',
+  sync:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.3 4.9"/><path d="M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3v4.2h-4.2"/><path d="M5.5 21v-4.2h4.2"/></svg>',
+  box:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>'
+};
+let mockModules = [
+  {id:'gamecenter',name:'游戏中心',description:'官方小游戏合集：扫雷、数独、2048 等，离线可玩。',version:'1.0.0',size:12582912,state:'not_installed',runtime:'process',icon:'gamepad',progress:0},
+  {id:'theme-studio',name:'主题工坊',description:'自定义主题配色与背景预设，支持导入导出主题包。',version:'0.9.0',size:3145728,state:'enabled',runtime:'process',icon:'palette',updateAvailable:true,latestVersion:'1.0.0'},
+  {id:'save-sync',name:'存档同步',description:'自动备份与同步 GAL 游戏存档到本地目录。',version:'1.2.0',size:2097152,state:'install_failed',runtime:'process',icon:'sync',error:{code:'integrity_failed',message:'安装包校验失败（sha256 不一致）'}}
+];
+function moduleIconSvg(name){ return MODULE_ICONS[name] || MODULE_ICONS.box; }
+function moduleActions(m){
+  const st = m.state || 'not_installed';
+  if(st === 'not_installed') return [{act:'install',label:'安装',primary:true}];
+  if(st === 'install_failed') return [{act:'retry',label:'重试',primary:true},{act:'uninstall',label:'卸载',primary:false}];
+  if(st === 'incompatible') return [{act:'uninstall',label:'卸载',primary:false}];
+  if(st === 'installed' && m.error) return [{act:'retry',label:'重试',primary:true},{act:'uninstall',label:'卸载',primary:false}];
+  if(st === 'installed' || st === 'disabled'){
+    const acts = [];
+    if(m.updateAvailable) acts.push({act:'update',label:'更新',primary:true});
+    acts.push({act:'enable',label:'启用',primary:!m.updateAvailable});
+    acts.push({act:'uninstall',label:'卸载',primary:false});
+    return acts;
+  }
+  if(st === 'enabled'){
+    const acts = [];
+    if(m.updateAvailable) acts.push({act:'update',label:'更新',primary:true});
+    acts.push({act:'disable',label:'停用',primary:false});
+    acts.push({act:'uninstall',label:'卸载',primary:false});
+    return acts;
+  }
+  return [];
+}
+function moduleProgressInfo(m){
+  const st = m.state || '';
+  if(st === 'downloading'){
+    const p = Math.max(0, Math.min(100, Number(m.progress) || 0));
+    return {pct:p,note:'下载中 ' + Math.round(p) + '%',indeterminate:false};
+  }
+  if(st === 'pending_install') return {pct:100,note:'下载完成，等待安装',indeterminate:false};
+  if(st === 'installing') return {pct:0,note:'正在解压并校验…',indeterminate:true};
+  if(st === 'updating'){
+    if(m.progress != null && !isNaN(m.progress)){
+      const p = Math.max(0, Math.min(100, Number(m.progress)));
+      return {pct:p,note:'更新中 ' + Math.round(p) + '%',indeterminate:false};
+    }
+    return {pct:0,note:'正在下载更新…',indeterminate:true};
+  }
+  if(st === 'uninstalling') return {pct:0,note:'正在移除文件…',indeterminate:true};
+  return null;
+}
+function moduleErrorText(m){
+  if(!m || !m.error) return '';
+  const e = m.error;
+  const msg = typeof e === 'string' ? e : (e.message || e.code || '未知错误');
+  const code = (e && typeof e === 'object' && e.code && e.message) ? '（' + e.code + '）' : '';
+  if(m.state === 'install_failed') return '安装失败：' + msg + code;
+  if(m.state === 'incompatible') return '不兼容：' + msg + code;
+  return '启动失败：' + msg + code;
+}
+function moduleCardEl(m){
+  const st = MODULE_STATE_META[m.state] ? m.state : 'not_installed';
+  const meta = MODULE_STATE_META[st];
+  const card = document.createElement('div');
+  card.className = 'mod-card';
+  card.dataset.modId = m.id || '';
+  card.dataset.state = st;
+  const ico = document.createElement('div');
+  ico.className = 'mod-ico';
+  ico.innerHTML = moduleIconSvg(m.icon);
+  const main = document.createElement('div');
+  main.className = 'mod-main';
+  const top = document.createElement('div');
+  top.className = 'mod-top';
+  const name = document.createElement('span');
+  name.className = 'mod-name';
+  name.textContent = m.name || m.id || '';
+  const ver = document.createElement('span');
+  ver.className = 'mod-ver';
+  ver.textContent = 'v' + (m.version || '—');
+  top.appendChild(name);
+  top.appendChild(ver);
+  if(m.size != null){
+    const size = document.createElement('span');
+    size.className = 'mod-size';
+    size.textContent = fmtSize(m.size);
+    top.appendChild(size);
+  }
+  const chip = document.createElement('span');
+  chip.className = 'chip mod-chip ' + meta.tone;
+  chip.textContent = meta.label;
+  top.appendChild(chip);
+  main.appendChild(top);
+  if(m.description){
+    const desc = document.createElement('div');
+    desc.className = 'mod-desc';
+    desc.textContent = m.description;
+    main.appendChild(desc);
+  }
+  const busy = !!MODULE_BUSY_STATES[st];
+  const pi = moduleProgressInfo({...m,state:st});
+  const errText = moduleErrorText({...m,state:st});
+  if(m.updateAvailable && m.latestVersion && !busy){
+    const up = document.createElement('div');
+    up.className = 'mod-note update';
+    up.textContent = '有新版本 ' + m.latestVersion + ' 可用';
+    main.appendChild(up);
+  }
+  if(busy && pi){
+    const pb = document.createElement('div');
+    pb.className = 'mod-progress progress' + (pi.indeterminate ? ' indet' : '');
+    const bar = document.createElement('i');
+    bar.style.width = (pi.indeterminate ? 38 : pi.pct) + '%';
+    pb.appendChild(bar);
+    main.appendChild(pb);
+  }
+  if(errText){
+    const err = document.createElement('div');
+    err.className = 'mod-err';
+    err.textContent = errText;
+    main.appendChild(err);
+  }
+  const foot = document.createElement('div');
+  foot.className = 'mod-foot';
+  const note = document.createElement('span');
+  note.className = 'mod-note';
+  note.textContent = (busy && pi) ? pi.note : (m.runtimeState === 'starting' ? '正在启动…' : '');
+  foot.appendChild(note);
+  const acts = moduleActions({...m,state:st});
+  if(acts.length){
+    const box = document.createElement('div');
+    box.className = 'mod-acts';
+    acts.forEach(a=>{
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn sm ' + (a.primary ? 'primary' : 'ghost') + ' mod-btn';
+      b.dataset.modAct = a.act;
+      b.textContent = a.label;
+      b.setAttribute('aria-label', (m.name || m.id || '') + ' ' + a.label);
+      box.appendChild(b);
+    });
+    foot.appendChild(box);
+  }
+  main.appendChild(foot);
+  card.appendChild(ico);
+  card.appendChild(main);
+  return card;
+}
+function renderModuleSection(modules){
+  moduleData = Array.isArray(modules) ? modules.filter(m=>m && m.id) : [];
+  const list = document.getElementById('moduleList');
+  if(list){
+    list.textContent = '';
+    moduleData.forEach(m=>list.appendChild(moduleCardEl(m)));
+  }
+  syncModuleSection();
+}
+const mockModTimers = {};
+function mockModFind(id){ return mockModules.find(m=>m.id===id); }
+function mockModClearTimer(id){ if(mockModTimers[id]){ clearTimeout(mockModTimers[id]); delete mockModTimers[id]; } }
+function mockModRun(id, steps){
+  mockModClearTimer(id);
+  let i = 0;
+  function next(){
+    if(i >= steps.length) return;
+    const st = steps[i++];
+    mockModTimers[id] = setTimeout(()=>{
+      delete mockModTimers[id];
+      const m = mockModFind(id);
+      if(!m) return;
+      st.f(m);
+      renderModuleSection(mockModules);
+      next();
+    }, st.d);
+  }
+  next();
+}
+function mockModInstallFlow(id, fromState, endState, startP){
+  mockModClearTimer(id);
+  const steps = [];
+  for(let p = (startP || 25); p <= 100; p += 25) steps.push({d:90,f:m=>{ m.state = fromState; m.progress = p; m.error = undefined; }});
+  steps.push({d:240,f:m=>{ m.state = 'pending_install'; m.progress = 100; }});
+  steps.push({d:320,f:m=>{ m.state = 'installing'; m.progress = undefined; }});
+  steps.push({d:620,f:m=>{
+    m.state = endState;
+    m.progress = undefined;
+    if(m.latestVersion){ m.version = m.latestVersion; }
+    m.updateAvailable = false;
+    m.latestVersion = undefined;
+  }});
+  mockModRun(id, steps);
+}
+function mockModuleAct(id, act){
+  const m = mockModFind(id);
+  if(!m) return;
+  if(act === 'install'){
+    if(m.state !== 'not_installed') return;
+    m.state = 'downloading'; m.progress = 0; m.error = undefined;
+    renderModuleSection(mockModules);
+    mockModInstallFlow(id, 'downloading', 'installed', 25);
+  } else if(act === 'enable'){
+    if(m.state !== 'installed' && m.state !== 'disabled') return;
+    m.state = 'enabled'; m.error = undefined; m.runtimeState = 'running';
+    renderModuleSection(mockModules);
+  } else if(act === 'disable'){
+    if(m.state !== 'enabled') return;
+    m.state = 'disabled'; m.runtimeState = 'stopped';
+    renderModuleSection(mockModules);
+  } else if(act === 'update'){
+    if(!m.updateAvailable) return;
+    const wasEnabled = m.state === 'enabled';
+    m.state = 'updating'; m.progress = 0; m.error = undefined;
+    renderModuleSection(mockModules);
+    mockModInstallFlow(id, 'updating', wasEnabled ? 'enabled' : 'installed', 25);
+  } else if(act === 'uninstall'){
+    if(['installed','enabled','disabled','install_failed','incompatible'].indexOf(m.state) < 0) return;
+    m.state = 'uninstalling'; m.progress = undefined;
+    renderModuleSection(mockModules);
+    mockModRun(id, [{d:520,f:x=>{ x.state = 'not_installed'; x.error = undefined; x.runtimeState = undefined; x.progress = undefined; }}]);
+  } else if(act === 'retry'){
+    if(m.state === 'install_failed'){
+      m.state = 'downloading'; m.error = undefined; m.progress = 0;
+      renderModuleSection(mockModules);
+      mockModInstallFlow(id, 'downloading', 'installed', 25);
+    } else if(m.state === 'installed'){
+      m.state = 'enabled'; m.error = undefined; m.runtimeState = 'running';
+      renderModuleSection(mockModules);
+    }
+  }
+}
+const mockModList = document.getElementById('moduleList');
+if(mockModList) mockModList.addEventListener('click', e=>{
+  const btn = e.target.closest ? e.target.closest('[data-mod-act]') : null;
+  if(!btn) return;
+  const card = btn.closest('.mod-card');
+  if(!card) return;
+  mockModuleAct(card.dataset.modId, btn.dataset.modAct);
+});
+window.__mockModuleSetState = function(id, state, patch){
+  const m = mockModFind(id);
+  if(!m) return null;
+  mockModClearTimer(id);
+  m.state = state;
+  ['progress','error','runtimeState','updateAvailable','latestVersion'].forEach(k=>{ delete m[k]; });
+  if(patch) Object.keys(patch).forEach(k=>{ m[k] = patch[k]; });
+  renderModuleSection(mockModules);
+  return m;
+};
+renderModuleSection(mockModules);
 
 go('tasks');
 </script>

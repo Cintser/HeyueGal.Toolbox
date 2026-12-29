@@ -7,13 +7,15 @@ let hostState = null;
 let reqSeq = 0;
 const pendingReqs = new Map();
 
-function callHost(action, payload) {
+function callHost(action, payload, protocolVersion) {
   if (!IS_HOST) return Promise.reject(new Error('no host'));
+  const pv = protocolVersion == null ? 1 : protocolVersion;
   return new Promise((resolve, reject) => {
     const id = ++reqSeq;
-    pendingReqs.set(id, { resolve, reject });
+    pendingReqs.set(id, { resolve, reject, pv });
     try {
-      window.chrome.webview.postMessage({ id, action, payload: payload || {} });
+      if (pv >= 2) window.chrome.webview.postMessage({ type: 'request', protocolVersion: pv, requestId: id, action, params: payload || {} });
+      else window.chrome.webview.postMessage({ id, action, payload: payload || {} });
     } catch (e) {
       pendingReqs.delete(id);
       reject(e);
@@ -28,6 +30,18 @@ if (IS_HOST) {
       try { msg = JSON.parse(msg); } catch (_) { return; }
     }
     if (!msg) return;
+    if (msg.type === 'response' && msg.requestId != null && pendingReqs.has(msg.requestId)) {
+      const p = pendingReqs.get(msg.requestId);
+      pendingReqs.delete(msg.requestId);
+      if (msg.status === 'ok') p.resolve(msg.data);
+      else {
+        const er = msg.error && typeof msg.error === 'object' ? msg.error : { message: String(msg.error || '操作失败') };
+        const err = new Error(er.message || '操作失败');
+        if (er.code) err.code = er.code;
+        p.reject(err);
+      }
+      return;
+    }
     if (msg.id != null && pendingReqs.has(msg.id)) {
       const p = pendingReqs.get(msg.id);
       pendingReqs.delete(msg.id);
@@ -49,12 +63,235 @@ function go(name) {
   currentPage = name;
   pages.forEach(p => p.classList.toggle('active', p.id === 'page-' + name));
   navs.forEach(n => n.classList.toggle('active', n.dataset.page === name));
-  pill.style.transform = 'translateY(' + (pageIds[name] * 66) + 'px)';
+  modulePages.forEach(r => {
+    r.page.classList.toggle('active', r.page.id === 'page-' + name);
+    r.nav.classList.toggle('active', r.nav.dataset.page === name);
+  });
+  const idx = pageIds[name] != null ? pageIds[name] : moduleNavIndex(name);
+  pill.style.transform = 'translateY(' + (idx * 66) + 'px)';
   if (name === 'nav') loadNav();
   if (name === 'settings') refreshDataStatus();
 }
 navs.forEach(n => n.addEventListener('click', () => go(n.dataset.page)));
 document.getElementById('gearBtn').addEventListener('click', () => go('settings'));
+
+const modulePages = new Map();
+const MODULE_NAV_ICON = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>';
+function moduleNavIndex(name) {
+  const list = [...document.querySelectorAll('.rail .nav')];
+  return Math.max(0, list.findIndex(n => n.dataset.page === name));
+}
+function syncModuleSection() {
+  const sec = document.getElementById('moduleSection');
+  if (!sec) return;
+  sec.style.display = (modulePages.size || moduleData.length) ? '' : 'none';
+}
+function registerModulePages(modules) {
+  const list = Array.isArray(modules) ? modules.filter(m => m && m.id) : [];
+  if (list.length) {
+    const rail = document.querySelector('.rail');
+    const main = document.querySelector('.main');
+    list.forEach(m => {
+      const id = String(m.id);
+      if (modulePages.has(id)) return;
+      const key = 'mod-' + id;
+      const nav = document.createElement('button');
+      nav.className = 'nav';
+      nav.dataset.page = key;
+      nav.innerHTML = MODULE_NAV_ICON + '<span></span>';
+      nav.querySelector('span').textContent = m.name || id;
+      nav.addEventListener('click', () => go(key));
+      rail.appendChild(nav);
+      const page = document.createElement('section');
+      page.className = 'page';
+      page.id = 'page-' + key;
+      page.dataset.modId = id;
+      main.appendChild(page);
+      modulePages.set(id, { nav, page });
+    });
+  }
+  syncModuleSection();
+}
+function removeModulePages(id) {
+  const key = String(id);
+  const rec = modulePages.get(key);
+  if (rec) {
+    if (rec.nav.parentNode) rec.nav.parentNode.removeChild(rec.nav);
+    if (rec.page.parentNode) rec.page.parentNode.removeChild(rec.page);
+    modulePages.delete(key);
+    if (currentPage === 'mod-' + key) go('settings');
+  }
+  syncModuleSection();
+}
+
+const MODULE_STATE_META = {
+  not_installed: { label: '未安装', tone: 'done' },
+  downloading: { label: '下载中', tone: 'accent' },
+  pending_install: { label: '待安装', tone: 'accent' },
+  installing: { label: '安装中', tone: 'accent' },
+  updating: { label: '更新中', tone: 'accent' },
+  installed: { label: '已安装', tone: 'accent' },
+  enabled: { label: '已启用', tone: 'ok' },
+  disabled: { label: '已停用', tone: 'done' },
+  install_failed: { label: '安装失败', tone: 'err' },
+  incompatible: { label: '不兼容', tone: 'warn' },
+  uninstalling: { label: '卸载中', tone: 'accent' }
+};
+const MODULE_BUSY_STATES = { downloading: 1, pending_install: 1, installing: 1, updating: 1, uninstalling: 1 };
+const MODULE_ICONS = {
+  gamepad: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r="1"/><circle cx="18.5" cy="13.5" r="1"/></svg>',
+  palette: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.6-.3-1-.3-1.6 0-.8.7-1.4 1.5-1.4H17a4 4 0 0 0 4-4c0-4.4-4-8.2-9-9.2z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="8" r="1"/><circle cx="15" cy="8.5" r="1"/></svg>',
+  sync: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.3 4.9"/><path d="M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3v4.2h-4.2"/><path d="M5.5 21v-4.2h4.2"/></svg>',
+  box: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>'
+};
+let moduleData = [];
+function moduleIconSvg(name) { return MODULE_ICONS[name] || MODULE_ICONS.box; }
+function moduleActions(m) {
+  const st = m.state || 'not_installed';
+  if (st === 'not_installed') return [{ act: 'install', label: '安装', primary: true }];
+  if (st === 'install_failed') return [{ act: 'retry', label: '重试', primary: true }, { act: 'uninstall', label: '卸载', primary: false }];
+  if (st === 'incompatible') return [{ act: 'uninstall', label: '卸载', primary: false }];
+  if (st === 'installed' && m.error) return [{ act: 'retry', label: '重试', primary: true }, { act: 'uninstall', label: '卸载', primary: false }];
+  if (st === 'installed' || st === 'disabled') {
+    const acts = [];
+    if (m.updateAvailable) acts.push({ act: 'update', label: '更新', primary: true });
+    acts.push({ act: 'enable', label: '启用', primary: !m.updateAvailable });
+    acts.push({ act: 'uninstall', label: '卸载', primary: false });
+    return acts;
+  }
+  if (st === 'enabled') {
+    const acts = [];
+    if (m.updateAvailable) acts.push({ act: 'update', label: '更新', primary: true });
+    acts.push({ act: 'disable', label: '停用', primary: false });
+    acts.push({ act: 'uninstall', label: '卸载', primary: false });
+    return acts;
+  }
+  return [];
+}
+function moduleProgressInfo(m) {
+  const st = m.state || '';
+  if (st === 'downloading') {
+    const p = Math.max(0, Math.min(100, Number(m.progress) || 0));
+    return { pct: p, note: '下载中 ' + Math.round(p) + '%', indeterminate: false };
+  }
+  if (st === 'pending_install') return { pct: 100, note: '下载完成，等待安装', indeterminate: false };
+  if (st === 'installing') return { pct: 0, note: '正在解压并校验…', indeterminate: true };
+  if (st === 'updating') {
+    if (m.progress != null && !isNaN(m.progress)) {
+      const p = Math.max(0, Math.min(100, Number(m.progress)));
+      return { pct: p, note: '更新中 ' + Math.round(p) + '%', indeterminate: false };
+    }
+    return { pct: 0, note: '正在下载更新…', indeterminate: true };
+  }
+  if (st === 'uninstalling') return { pct: 0, note: '正在移除文件…', indeterminate: true };
+  return null;
+}
+function moduleErrorText(m) {
+  if (!m || !m.error) return '';
+  const e = m.error;
+  const msg = typeof e === 'string' ? e : (e.message || e.code || '未知错误');
+  const code = (e && typeof e === 'object' && e.code && e.message) ? '（' + e.code + '）' : '';
+  if (m.state === 'install_failed') return '安装失败：' + msg + code;
+  if (m.state === 'incompatible') return '不兼容：' + msg + code;
+  return '启动失败：' + msg + code;
+}
+function moduleCardEl(m) {
+  const st = MODULE_STATE_META[m.state] ? m.state : 'not_installed';
+  const meta = MODULE_STATE_META[st];
+  const card = document.createElement('div');
+  card.className = 'mod-card';
+  card.dataset.modId = m.id || '';
+  card.dataset.state = st;
+  const ico = document.createElement('div');
+  ico.className = 'mod-ico';
+  ico.innerHTML = moduleIconSvg(m.icon);
+  const main = document.createElement('div');
+  main.className = 'mod-main';
+  const top = document.createElement('div');
+  top.className = 'mod-top';
+  const name = document.createElement('span');
+  name.className = 'mod-name';
+  name.textContent = m.name || m.id || '';
+  const ver = document.createElement('span');
+  ver.className = 'mod-ver';
+  ver.textContent = 'v' + (m.version || '—');
+  top.appendChild(name);
+  top.appendChild(ver);
+  if (m.size != null) {
+    const size = document.createElement('span');
+    size.className = 'mod-size';
+    size.textContent = fmtSize(m.size);
+    top.appendChild(size);
+  }
+  const chip = document.createElement('span');
+  chip.className = 'chip mod-chip ' + meta.tone;
+  chip.textContent = meta.label;
+  top.appendChild(chip);
+  main.appendChild(top);
+  if (m.description) {
+    const desc = document.createElement('div');
+    desc.className = 'mod-desc';
+    desc.textContent = m.description;
+    main.appendChild(desc);
+  }
+  const busy = !!MODULE_BUSY_STATES[st];
+  const pi = moduleProgressInfo({ ...m, state: st });
+  const errText = moduleErrorText({ ...m, state: st });
+  if (m.updateAvailable && m.latestVersion && !busy) {
+    const up = document.createElement('div');
+    up.className = 'mod-note update';
+    up.textContent = '有新版本 ' + m.latestVersion + ' 可用';
+    main.appendChild(up);
+  }
+  if (busy && pi) {
+    const pb = document.createElement('div');
+    pb.className = 'mod-progress progress' + (pi.indeterminate ? ' indet' : '');
+    const bar = document.createElement('i');
+    bar.style.width = (pi.indeterminate ? 38 : pi.pct) + '%';
+    pb.appendChild(bar);
+    main.appendChild(pb);
+  }
+  if (errText) {
+    const err = document.createElement('div');
+    err.className = 'mod-err';
+    err.textContent = errText;
+    main.appendChild(err);
+  }
+  const foot = document.createElement('div');
+  foot.className = 'mod-foot';
+  const note = document.createElement('span');
+  note.className = 'mod-note';
+  note.textContent = (busy && pi) ? pi.note : (m.runtimeState === 'starting' ? '正在启动…' : '');
+  foot.appendChild(note);
+  const acts = moduleActions({ ...m, state: st });
+  if (acts.length) {
+    const box = document.createElement('div');
+    box.className = 'mod-acts';
+    acts.forEach(a => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn sm ' + (a.primary ? 'primary' : 'ghost') + ' mod-btn';
+      b.dataset.modAct = a.act;
+      b.textContent = a.label;
+      b.setAttribute('aria-label', (m.name || m.id || '') + ' ' + a.label);
+      box.appendChild(b);
+    });
+    foot.appendChild(box);
+  }
+  main.appendChild(foot);
+  card.appendChild(ico);
+  card.appendChild(main);
+  return card;
+}
+function renderModuleSection(modules) {
+  moduleData = Array.isArray(modules) ? modules.filter(m => m && m.id) : [];
+  const list = document.getElementById('moduleList');
+  if (list) {
+    list.textContent = '';
+    moduleData.forEach(m => list.appendChild(moduleCardEl(m)));
+  }
+  syncModuleSection();
+}
 
 function toast(text) {
   const t = document.createElement('div');
@@ -1920,6 +2157,7 @@ function applyHostState(st) {
   renderEngines(st.engines);
   renderRuntime(st.runtime);
   renderWiki(st.wiki);
+  registerModulePages(Array.isArray(st.modules) ? st.modules : []);
   setupHostAnalyzeUi();
   document.getElementById('sampleCard').style.display = 'none';
   demoCard.style.display = 'none';
