@@ -185,6 +185,11 @@ GitHub 仓库 `Cintser/HeyueGal.Toolbox`：源码、`ui-mock.html`、`promo.html
 | `wiki.sync` | – | 拉取设置中的 Wiki 源，写缓存并返回 |
 | `update.check` / `update.download` | `{url}` | 见第 10 节；download 仅用系统浏览器打开地址 |
 | `open.archpr` | `{path}` | **历史遗留**：前端已无入口；宿主仍保留，`EngineLocator` 还有硬编码兜底路径 `F:\备用工具\ARCHPR.exe` |
+| `module.list` | `{}` | `{modules:[{id,name,version,state,runtime,icon,navOrder,webEntry,runtimeState,error}]}`（B24 前端用于模块管理页；`error` 为字符串错误码，可为空串） |
+| `module.install` / `module.update` | `{id}` | `{ok,state,error?}`；异步进度经 `moduleState` 事件，失败态 `install_failed` / `update_failed` + `error` 错误码 |
+| `module.uninstall` | `{id,purgeData?}` | `{ok,state,error?}`；前端默认 `purgeData:false`（保留 `data/`） |
+| `module.setEnabled` | `{id,enabled}` | `{ok,state,error?}`；启用失败回 `installed` + `error`（如 `module_start_failed`） |
+| `module.checkUpdate` | `{}` | `{updated,modules:[{id,name,description,version,latestVersion,installedVersion,size,icon,runtime,publisher,navOrder,webEntry,state,updateAvailable,error}],registryUpdated}` 或 `{error}`；**前端当前未调用**（B24 按任务只用 `module.list`；字段差距见 §14.3 备注） |
 
 ### 6.3 事件（宿主 → 前端）
 
@@ -196,6 +201,7 @@ GitHub 仓库 `Cintser/HeyueGal.Toolbox`：源码、`ui-mock.html`、`promo.html
 | `analyze` | `{type: status\|leaf\|ask\|done, branch, text}` | 驱动思维导图逐步展开 |
 | `filesDropped` | `{paths:[]}` | 当前页为分析页 → 填入并开始分析；否则 → 启动解包任务 |
 | `toast` | 字符串 | 轻提示 |
+| `moduleState` | `{id,state,progress?,error?,runtimeState?}` | 模块管理页实时更新：`handleModuleStateEvent` 更新内存中对应模块的 state/progress/error，按终态清理进度、同步导航页注册/注销，重绘卡片并尽量保持焦点；未知 id 触发一次 `module.list` 刷新（B24） |
 
 ---
 
@@ -427,7 +433,8 @@ GitHub 仓库 `Cintser/HeyueGal.Toolbox`：源码、`ui-mock.html`、`promo.html
   - 环境页、设置页（主题卡、比例锁定开关、输出目录选择、完成后动作循环切换、检查更新、更新源显示、自定义背景选择/清除）。
   - 关于弹层 `helpMask`：版本、访问官网、交流群入口 → `groupMask` 三张外链卡片（qm.qq.com）。
   - **模块接缝（B22，阶段 2B）**：`applyHostState` 读取 `init.modules`（缺失或 `[]` 均零效果）；`registerModulePages(modules)` 仅在非空时按模块创建侧栏 `.nav[data-page="mod-<id>"]` 与 `<section class="page" id="page-mod-<id>">`，`removeModulePages(id)` 反向移除并回设置页；`go(name)` 对动态页用 `moduleNavIndex(name)` 计算滑块位置（既有 6 页仍查 `pageIds`，位移不变）。设置页新增默认 `display:none` 的 `#moduleSection`（含 `#moduleList`），仅在已注册模块页数 > 0 或已渲染模块列表非空时显示，无模块时不可见、不可 Tab。ui-mock.html 同步同一套容器与函数。
-  - **模块管理页（B23，阶段 3 静态 UI + mock）**：`renderModuleSection(modules)` 渲染 `#moduleList` 中的 `.mod-card[data-mod-id][data-state]`：图标（`icon` → `MODULE_ICONS`：gamepad/palette/sync/box 兜底）、名称 `.mod-name`、版本 `.mod-ver`（`v` 前缀）、大小 `.mod-size`（`fmtSize`）、状态 chip `.mod-chip`（`MODULE_STATE_META` 11 态：未安装 done / 下载中 accent / 待安装 accent / 安装中 accent / 更新中 accent / 已安装 accent / 已启用 ok / 已停用 done / 安装失败 err / 不兼容 warn / 卸载中 accent）、描述 `.mod-desc`、新版本提示 `.mod-note.update`（`updateAvailable`+`latestVersion`）、进度条 `.mod-progress`（`moduleProgressInfo`：downloading 按 `progress` 百分比、pending_install 100%、installing/updating 无进度/uninstalling 为不确定态 `.indet`）、失败原因行 `.mod-err`（`moduleErrorText`：安装失败/不兼容/启动失败 + 文案（错误码））、底部说明 `.mod-note` 与按钮 `.mod-acts`（`moduleActions`：未安装→安装；已安装/已停用→启用+卸载（有更新时先「更新」）；已启用→停用+卸载（有更新时先「更新」）；安装失败/已安装带 error→重试+卸载；不兼容→卸载；过渡态无按钮）。按钮带 `aria-label="<模块名> <动作>"`，焦点环走全局 `:focus-visible`，无新弹层（Esc/焦点沿用 B8）。宿主模式暂不调用 `module.list`（按任务仅静态 UI + 本地 mock 驱动）；`ui-mock.html` 内置 3 个演示模块（游戏中心 not_installed、主题工坊 enabled+可更新、存档同步 install_failed）并内置 `mockModuleAct` 状态流转（安装/启用/停用/更新/卸载/重试，含进度计时）；`window.__mockModuleSetState(id,state,patch)` 仅供测试切态。
+  - **模块管理页（B23，阶段 3 静态 UI + mock）**：`renderModuleSection(modules)` 渲染 `#moduleList` 中的 `.mod-card[data-mod-id][data-state]`：图标（`icon` → `MODULE_ICONS`：gamepad/palette/sync/box 兜底）、名称 `.mod-name`、版本 `.mod-ver`（`v` 前缀）、大小 `.mod-size`（`fmtSize`）、状态 chip `.mod-chip`（`MODULE_STATE_META` 11 态：未安装 done / 下载中 accent / 待安装 accent / 安装中 accent / 更新中 accent / 已安装 accent / 已启用 ok / 已停用 done / 安装失败 err / 不兼容 warn / 卸载中 accent）、描述 `.mod-desc`、新版本提示 `.mod-note.update`（`updateAvailable`+`latestVersion`）、进度条 `.mod-progress`（`moduleProgressInfo`：downloading 按 `progress` 百分比、pending_install 100%、installing/updating 无进度/uninstalling 为不确定态 `.indet`）、失败原因行 `.mod-err`（`moduleErrorText`：安装失败/不兼容/启动失败 + 文案（错误码））、底部说明 `.mod-note` 与按钮 `.mod-acts`（`moduleActions`：未安装→安装；已安装/已停用→启用+卸载（有更新时先「更新」）；已启用→停用+卸载（有更新时先「更新」）；安装失败/已安装带 error→重试+卸载；不兼容→卸载；过渡态无按钮）。按钮带 `aria-label="<模块名> <动作>"`，焦点环走全局 `:focus-visible`，无新弹层（Esc/焦点沿用 B8）。`ui-mock.html` 内置 3 个演示模块（游戏中心 not_installed、主题工坊 enabled+可更新、存档同步 install_failed）并内置 `mockModuleAct` 状态流转（安装/启用/停用/更新/卸载/重试，含进度计时）；`window.__mockModuleSetState(id,state,patch)` 仅供测试切态。
+  - **模块管理页接真数据（B24）**：`#moduleSection` 显示条件改为仅 `moduleData.length`（由 `module.list` 结果驱动；空数组/失败保持隐藏且不报错）。`refreshModules()`：`modulesEnabled === false` 时直接隐藏不调用；否则 `callHost('module.list')` → `syncModulePages(list)`（`state==='enabled'` 注册导航/页，其余注销）→ `renderModuleSection(list)`；竞态用 `moduleRefreshSeq` 丢弃过期响应；`module.list` IPC 失败 catch 后隐藏不 toast。调用时机：`hostInit` 完成后、`go('settings')` 时。卡片按钮委托 `#moduleList` click → `handleModuleAction(id, act)`：安装 `module.install{id}`、更新 `module.update{id}`、卸载 `module.uninstall{id,purgeData:false}`（两段式确认：首次点击按钮变「确认卸载」+ `.armed`，3 秒内再点才执行，超时自动复位）、启用/停用 `module.setEnabled{id,enabled}`、重试按前态分派（`update_failed`→`module.update`；`install_failed`→`module.install`；`installed` 带 error→`module.setEnabled{enabled:true}`）；执行期间 `moduleBusy[id]` 置位（卡片按钮禁用、底部显示「处理中…」），结果按动作 toast（`{name} 安装完成` / `安装失败：…` / `更新失败：…` / `已启用：{name}` / `启用失败：…` / `已停用：{name}` / `{name} 已卸载` / `卸载失败：…` / `操作失败：…`），随后 `refreshModules()`。`MODULE_ERROR_LABELS` 把后端字符串错误码（`signature_invalid`、`integrity_failed`、`module_start_failed` 等 25 个）映射为中文；`MODULE_STATE_META` 兼容后端额外状态 `update_failed`（更新失败 err）及 `starting`/`stopping`（忙碌态）；未知状态原样显示 chip 且不给按钮。`ui-mock.html` 同步状态文案/错误码映射，保留 B23 演示交互（`mockModuleAct` + `__mockModuleSetState`）。
   - 通用：`toast`、`openMask/closeMask`（`maskFocusBack` 记录触发元素，关闭后回退焦点）、`Escape` 分层关闭：`recMask`→`closeRecMask()`、`pwMask`→`dismissPw()`（有 `hostPwPending` 时按取消处理：复位并 `password.answer{value:null}`）、`dirMask`→`finishDir(null)`，其余（`batchMask/helpMask/cropMask/propMask/imgMask/nvDetailMask/groupMask`）逐个 `closeMask`；遮罩点击：`pwMask`=dismissPw、`recMask`=closeRecMask，其余弹层既有遮罩点击关闭；全局 `drop`/点击事件细节。
 - **卡片玻璃效果（当前实验值）**：`.card`（分析页三张卡、任务卡）与 `.nv-card` 使用 `background: color-mix(in srgb, var(--panel) 62%, transparent)` + `backdrop-filter: blur(14px) saturate(1.25)`。
 
@@ -511,6 +518,17 @@ dotnet publish src/HeyueGal.Toolbox -c Release -r win-x64 --self-contained true 
 - mock 点击流程（虚拟时间）：游戏中心 安装→下载中 0%→50%→待安装 100%→安装中（不确定条）→已安装（启用*/卸载）→启用→已启用（停用/卸载）→停用→已停用（启用*/卸载）→卸载→卸载中→未安装；主题工坊 更新→更新中 0%→已启用 v1.0.0（新版本提示消失）；存档同步 重试→下载中→已安装（失败原因行清空）。
 - index 宿主基线（`init.modules=[]`）复跑仍为 `86/1b5d5d8f/8fd93309/106`，`#moduleSection` `display:none`、卡片 0、导航 6。
 - 截图 14 张：`.workbuddy/tmp/c-verify/b23/`（`b23-state-01…11-*.png` 11 态 + `b23-theme-{night,yin,day}.png` 三主题）；留痕文本 5 份同目录。
+
+### 14.3 模块管理页接真数据验证记录（B24）
+
+- 语法：`node --check app.js` 通过；ui-mock 内联 2 个脚本 `node --check` 通过。
+- 初始化/隐藏分支（index 宿主桩）：`modulesEnabled=false` → **0 次** `module.list`、分区 `display:none`、卡片 0、导航 6；`init` 不含该字段且 `module.list` 返回 `[]` → 1 次调用、隐藏、卡片 0、无 toast；`module.list` IPC 失败 → 1 次调用、隐藏、卡片 0、无 toast。三者可见快照均为 `86/1b5d5d8f/8fd93309/106`（与 B22 基线一致，无回归）。
+- 后端形态 `module.list` 渲染（3 模块：gamecenter 未安装 / theme-studio enabled / save-sync install_failed `integrity_failed`）：分区显示、3 卡；错误码映射为「安装失败：安装包完整性校验失败（integrity_failed）」；`enabled` 模块自动注册导航（导航 7，含「主题工坊」+ `page-mod-theme-studio`，切换 pill `translateY(396px)`、回设置页 `330px`）；进入设置页再次刷新（`module.list` 调用 2 次）。
+- 扩展字段兼容（带 description/size/updateAvailable/latestVersion）：描述、`12.0 MB`、`有新版本 1.0.0 可用`、主按钮「更新」均渲染。
+- 动作流程（脚本化宿主桩，逐动作断言调用报文与卡片）：安装 `{id}`→ 锁定禁用+「处理中…」→ `moduleState{downloading,progress:40}` 卡片「下载中 40%」→ `moduleState{installed}` → 解锁 + toast「游戏中心 安装完成」；启用 `setEnabled{enabled:true}` → 已启用 + 导航 8 + toast；停用 `setEnabled{enabled:false}` → 已停用 + 导航 7 + toast；更新 `module.update` → 更新中 50% → 已启用 v1.0.0（更新提示消失）+ toast；重试（install_failed）→ `module.install` → 失败事件更新错误行「清单签名校验失败（signature_invalid）」+ toast「安装失败：清单签名校验失败」；已安装带 `module_start_failed` 渲染「启动失败：…」且重试发 `module.setEnabled{enabled:true}` → 已启用；卸载两段确认（首点变「确认卸载」`.armed` 不调用、二点发 `module.uninstall{id,purgeData:false}`、3 秒超时复位为「卸载」不调用）；`update_failed` 渲染「更新失败：…」且重试发 `module.update`；`moduleState` 重绘后焦点保持在原按钮（`uninstall`/`gamecenter`）；未知 id 事件触发 1 次 `module.list` 刷新。
+- mock：`ui-mock.html` 仍渲染 3 个演示模块，点击安装进入下载中 0%，`__mockModuleSetState('installing')` 正常，`renderModuleSection([])` 后分区隐藏、卡片 0。
+- 截图 3 张：`.workbuddy/tmp/c-verify/b24/`（宿主数据全量卡 `b24-shot-host-full.png`、宿主下载中 40% `b24-shot-host-downloading.png`、mock 设置页 `b24-shot-mock.png`）；文本留痕 4 份同目录。
+- 备注（字段差距）：`ModuleHost.List()` 当前返回 `id/name/version/state/runtime/icon/navOrder/webEntry/runtimeState/error`，不含 `description/size/updateAvailable/latestVersion`（这些字段在 `module.checkUpdate` 的 `modules[]` 中）；前端已兼容：字段存在即显示描述/大小/新版本提示/更新按钮，缺省仅显示名称/版本/状态/动作。`init.settings` 当前未返回 `modulesEnabled`；前端已支持显式 `false` 短路隐藏。
 
 
 

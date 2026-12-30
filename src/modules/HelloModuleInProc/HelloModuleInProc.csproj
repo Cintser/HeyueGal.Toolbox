@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>hellomodule.inproc</AssemblyName>
+    <RootNamespace>HelloModuleInProc</RootNamespace>
+    <Version>1.0.0</Version>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\HeyueGal.Toolbox\HeyueGal.Toolbox.csproj" />
+  </ItemGroup>
+</Project>

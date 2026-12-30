@@ -70,7 +70,7 @@ function go(name) {
   const idx = pageIds[name] != null ? pageIds[name] : moduleNavIndex(name);
   pill.style.transform = 'translateY(' + (idx * 66) + 'px)';
   if (name === 'nav') loadNav();
-  if (name === 'settings') refreshDataStatus();
+  if (name === 'settings') { refreshDataStatus(); refreshModules(); }
 }
 navs.forEach(n => n.addEventListener('click', () => go(n.dataset.page)));
 document.getElementById('gearBtn').addEventListener('click', () => go('settings'));
@@ -84,7 +84,7 @@ function moduleNavIndex(name) {
 function syncModuleSection() {
   const sec = document.getElementById('moduleSection');
   if (!sec) return;
-  sec.style.display = (modulePages.size || moduleData.length) ? '' : 'none';
+  sec.style.display = moduleData.length ? '' : 'none';
 }
 function registerModulePages(modules) {
   const list = Array.isArray(modules) ? modules.filter(m => m && m.id) : [];
@@ -134,10 +134,44 @@ const MODULE_STATE_META = {
   enabled: { label: '已启用', tone: 'ok' },
   disabled: { label: '已停用', tone: 'done' },
   install_failed: { label: '安装失败', tone: 'err' },
+  update_failed: { label: '更新失败', tone: 'err' },
   incompatible: { label: '不兼容', tone: 'warn' },
-  uninstalling: { label: '卸载中', tone: 'accent' }
+  uninstalling: { label: '卸载中', tone: 'accent' },
+  starting: { label: '启动中', tone: 'accent' },
+  stopping: { label: '停止中', tone: 'accent' }
 };
-const MODULE_BUSY_STATES = { downloading: 1, pending_install: 1, installing: 1, updating: 1, uninstalling: 1 };
+const MODULE_BUSY_STATES = { downloading: 1, pending_install: 1, installing: 1, updating: 1, uninstalling: 1, starting: 1, stopping: 1 };
+const MODULE_ERROR_LABELS = {
+  signature_invalid: '清单签名校验失败',
+  untrusted_key: '发布者公钥不受信任',
+  signature_missing: '缺少清单签名',
+  integrity_failed: '安装包完整性校验失败',
+  path_traversal_blocked: '安装包内含越界路径',
+  path_invalid: '安装包路径非法',
+  path_case_collision: '安装包路径大小写冲突',
+  path_reserved_name: '安装包含系统保留文件名',
+  reparse_point: '安装包含符号链接或重解析点',
+  host_too_old: '当前版本过低，不满足模块最低版本要求',
+  host_too_new: '当前版本过高，超出模块支持范围',
+  bad_request: '请求参数无效或模块接口版本不匹配',
+  module_not_found: '模块清单中不存在该模块',
+  module_not_installed: '模块尚未安装',
+  already_installed: '模块已安装',
+  install_failed: '安装失败或下载源不可用',
+  update_failed: '更新失败',
+  uninstall_failed: '卸载失败',
+  insufficient_space: '磁盘空间不足',
+  source_untrusted: '下载源不受信任',
+  module_start_failed: '模块启动失败',
+  module_init_failed: '模块初始化失败',
+  module_health_failed: '模块健康检查未通过',
+  module_crashed: '模块运行崩溃',
+  module_timeout: '模块响应超时'
+};
+const moduleBusy = {};
+let moduleUninstallArmed = null;
+let moduleUninstallTimer = 0;
+let moduleRefreshSeq = 0;
 const MODULE_ICONS = {
   gamepad: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r="1"/><circle cx="18.5" cy="13.5" r="1"/></svg>',
   palette: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.6-.3-1-.3-1.6 0-.8.7-1.4 1.5-1.4H17a4 4 0 0 0 4-4c0-4.4-4-8.2-9-9.2z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="8" r="1"/><circle cx="15" cy="8.5" r="1"/></svg>',
@@ -149,7 +183,7 @@ function moduleIconSvg(name) { return MODULE_ICONS[name] || MODULE_ICONS.box; }
 function moduleActions(m) {
   const st = m.state || 'not_installed';
   if (st === 'not_installed') return [{ act: 'install', label: '安装', primary: true }];
-  if (st === 'install_failed') return [{ act: 'retry', label: '重试', primary: true }, { act: 'uninstall', label: '卸载', primary: false }];
+  if (st === 'install_failed' || st === 'update_failed') return [{ act: 'retry', label: '重试', primary: true }, { act: 'uninstall', label: '卸载', primary: false }];
   if (st === 'incompatible') return [{ act: 'uninstall', label: '卸载', primary: false }];
   if (st === 'installed' && m.error) return [{ act: 'retry', label: '重试', primary: true }, { act: 'uninstall', label: '卸载', primary: false }];
   if (st === 'installed' || st === 'disabled') {
@@ -186,18 +220,29 @@ function moduleProgressInfo(m) {
   if (st === 'uninstalling') return { pct: 0, note: '正在移除文件…', indeterminate: true };
   return null;
 }
+function moduleErrorBody(e) {
+  if (e == null || e === '') return '';
+  if (typeof e === 'object') {
+    const code = e.code ? String(e.code) : '';
+    const msg = e.message || MODULE_ERROR_LABELS[code] || code || '未知错误';
+    return msg + (code && e.message ? '（' + code + '）' : '');
+  }
+  const code = String(e);
+  const label = MODULE_ERROR_LABELS[code];
+  return label ? (label + '（' + code + '）') : code;
+}
 function moduleErrorText(m) {
   if (!m || !m.error) return '';
-  const e = m.error;
-  const msg = typeof e === 'string' ? e : (e.message || e.code || '未知错误');
-  const code = (e && typeof e === 'object' && e.code && e.message) ? '（' + e.code + '）' : '';
-  if (m.state === 'install_failed') return '安装失败：' + msg + code;
-  if (m.state === 'incompatible') return '不兼容：' + msg + code;
-  return '启动失败：' + msg + code;
+  const body = moduleErrorBody(m.error);
+  if (m.state === 'install_failed') return '安装失败：' + body;
+  if (m.state === 'update_failed') return '更新失败：' + body;
+  if (m.state === 'incompatible') return '不兼容：' + body;
+  if (m.state === 'installed' || m.state === 'enabled') return '启动失败：' + body;
+  return body;
 }
 function moduleCardEl(m) {
-  const st = MODULE_STATE_META[m.state] ? m.state : 'not_installed';
-  const meta = MODULE_STATE_META[st];
+  const st = MODULE_STATE_META[m.state] ? m.state : (m.state ? String(m.state) : 'not_installed');
+  const meta = MODULE_STATE_META[st] || { label: st, tone: 'done' };
   const card = document.createElement('div');
   card.className = 'mod-card';
   card.dataset.modId = m.id || '';
@@ -235,6 +280,8 @@ function moduleCardEl(m) {
     main.appendChild(desc);
   }
   const busy = !!MODULE_BUSY_STATES[st];
+  const locked = !!moduleBusy[String(m.id)];
+  const armed = !!(moduleUninstallArmed && moduleUninstallArmed.id === String(m.id));
   const pi = moduleProgressInfo({ ...m, state: st });
   const errText = moduleErrorText({ ...m, state: st });
   if (m.updateAvailable && m.latestVersion && !busy) {
@@ -261,7 +308,7 @@ function moduleCardEl(m) {
   foot.className = 'mod-foot';
   const note = document.createElement('span');
   note.className = 'mod-note';
-  note.textContent = (busy && pi) ? pi.note : (m.runtimeState === 'starting' ? '正在启动…' : '');
+  note.textContent = (busy && pi) ? pi.note : (locked ? '处理中…' : (m.runtimeState === 'starting' ? '正在启动…' : ''));
   foot.appendChild(note);
   const acts = moduleActions({ ...m, state: st });
   if (acts.length) {
@@ -270,10 +317,12 @@ function moduleCardEl(m) {
     acts.forEach(a => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'btn sm ' + (a.primary ? 'primary' : 'ghost') + ' mod-btn';
+      const armedBtn = a.act === 'uninstall' && armed;
+      b.className = 'btn sm ' + (a.primary ? 'primary' : 'ghost') + ' mod-btn' + (armedBtn ? ' armed' : '');
       b.dataset.modAct = a.act;
-      b.textContent = a.label;
-      b.setAttribute('aria-label', (m.name || m.id || '') + ' ' + a.label);
+      b.textContent = armedBtn ? '确认卸载' : a.label;
+      b.disabled = locked;
+      b.setAttribute('aria-label', (m.name || m.id || '') + ' ' + (armedBtn ? '确认卸载' : a.label));
       box.appendChild(b);
     });
     foot.appendChild(box);
@@ -292,6 +341,129 @@ function renderModuleSection(modules) {
   }
   syncModuleSection();
 }
+
+function moduleById(id) {
+  return moduleData.find(m => String(m.id) === String(id));
+}
+function syncModulePages(list) {
+  const enabled = {};
+  (list || []).forEach(m => { if (m && m.id && m.state === 'enabled') enabled[String(m.id)] = m; });
+  const gone = [];
+  modulePages.forEach((rec, id) => { if (!enabled[id]) gone.push(id); });
+  gone.forEach(id => removeModulePages(id));
+  const add = [];
+  Object.keys(enabled).forEach(id => { if (!modulePages.has(id)) add.push(enabled[id]); });
+  if (add.length) registerModulePages(add);
+}
+function modulesAllowed() {
+  const s = hostState && hostState.settings;
+  return !(s && s.modulesEnabled === false);
+}
+function refreshModules() {
+  if (!IS_HOST) return Promise.resolve();
+  if (!modulesAllowed()) {
+    renderModuleSection([]);
+    return Promise.resolve();
+  }
+  const seq = ++moduleRefreshSeq;
+  return callHost('module.list').then(r => {
+    if (seq !== moduleRefreshSeq) return;
+    const list = r && Array.isArray(r.modules) ? r.modules : [];
+    syncModulePages(list);
+    renderModuleSection(list);
+  }).catch(() => {
+    if (seq !== moduleRefreshSeq) return;
+    renderModuleSection([]);
+  });
+}
+function rerenderModulesKeepFocus() {
+  const ae = document.activeElement;
+  const act = ae && ae.dataset ? ae.dataset.modAct : '';
+  const card = ae && ae.closest ? ae.closest('.mod-card') : null;
+  const mid = card && card.dataset ? card.dataset.modId : '';
+  renderModuleSection(moduleData);
+  if (mid && act) {
+    const esc = (window.CSS && CSS.escape) ? CSS.escape(mid) : mid.replace(/["\\]/g, '\\$&');
+    const nb = document.querySelector('.mod-card[data-mod-id="' + esc + '"] [data-mod-act="' + act + '"]');
+    if (nb && !nb.disabled) { try { nb.focus(); } catch (e) { } }
+  }
+}
+function moduleErrLabel(res) {
+  const e = res && res.error;
+  if (!e) return '';
+  if (typeof e === 'object') return e.message || MODULE_ERROR_LABELS[e.code] || e.code || '未知错误';
+  return MODULE_ERROR_LABELS[e] || String(e);
+}
+function handleModuleStateEvent(d) {
+  if (!d || !d.id) return;
+  const id = String(d.id);
+  const m = moduleById(id);
+  if (!m) { refreshModules(); return; }
+  if (d.state) m.state = String(d.state);
+  if (d.progress != null) m.progress = d.progress;
+  else if (d.state && !MODULE_BUSY_STATES[d.state]) delete m.progress;
+  if ('error' in d) m.error = d.error || '';
+  else m.error = '';
+  if (d.runtimeState !== undefined) m.runtimeState = d.runtimeState;
+  if (m.state === 'not_installed') delete m.runtimeState;
+  syncModulePages(moduleData);
+  rerenderModulesKeepFocus();
+}
+function handleModuleAction(id, act) {
+  if (!IS_HOST) return;
+  const m = moduleById(id);
+  if (!m || moduleBusy[id]) return;
+  if (act === 'uninstall') {
+    const now = Date.now();
+    if (!(moduleUninstallArmed && moduleUninstallArmed.id === id && now - moduleUninstallArmed.at < 3000)) {
+      moduleUninstallArmed = { id, at: now };
+      clearTimeout(moduleUninstallTimer);
+      moduleUninstallTimer = setTimeout(() => { moduleUninstallArmed = null; rerenderModulesKeepFocus(); }, 3100);
+      rerenderModulesKeepFocus();
+      return;
+    }
+    moduleUninstallArmed = null;
+    clearTimeout(moduleUninstallTimer);
+  }
+  const prevState = m.state;
+  let req;
+  if (act === 'install') req = callHost('module.install', { id });
+  else if (act === 'update') req = callHost('module.update', { id });
+  else if (act === 'uninstall') req = callHost('module.uninstall', { id, purgeData: false });
+  else if (act === 'enable') req = callHost('module.setEnabled', { id, enabled: true });
+  else if (act === 'disable') req = callHost('module.setEnabled', { id, enabled: false });
+  else if (act === 'retry') {
+    if (prevState === 'update_failed') req = callHost('module.update', { id });
+    else if (prevState === 'install_failed') req = callHost('module.install', { id });
+    else if (prevState === 'installed' && m.error) req = callHost('module.setEnabled', { id, enabled: true });
+    else return;
+  } else return;
+  const name = m.name || m.id || '模块';
+  moduleBusy[id] = true;
+  rerenderModulesKeepFocus();
+  req.then(res => {
+    const ok = res && res.ok !== false;
+    const detail = moduleErrLabel(res);
+    if (act === 'install' || (act === 'retry' && prevState === 'install_failed')) toast(ok ? (name + ' 安装完成') : ('安装失败：' + detail));
+    else if (act === 'update' || (act === 'retry' && prevState === 'update_failed')) toast(ok ? (name + ' 更新完成') : ('更新失败：' + detail));
+    else if (act === 'uninstall') toast(ok ? (name + ' 已卸载') : ('卸载失败：' + detail));
+    else if (act === 'enable' || (act === 'retry' && prevState === 'installed')) toast(ok ? ('已启用：' + name) : ('启用失败：' + detail));
+    else if (act === 'disable') toast(ok ? ('已停用：' + name) : ('停用失败：' + detail));
+  }).catch(e => {
+    toast('操作失败：' + (e && e.message ? e.message : e));
+  }).then(() => {
+    delete moduleBusy[id];
+    return refreshModules();
+  });
+}
+const moduleListEl = document.getElementById('moduleList');
+if (moduleListEl) moduleListEl.addEventListener('click', e => {
+  if (!IS_HOST) return;
+  const btn = e.target.closest ? e.target.closest('[data-mod-act]') : null;
+  if (!btn || btn.disabled) return;
+  const card = btn.closest('.mod-card');
+  if (card) handleModuleAction(card.dataset.modId, btn.dataset.modAct);
+});
 
 function toast(text) {
   const t = document.createElement('div');
@@ -2111,6 +2283,7 @@ function handleHostEvent(name, data) {
       break;
     }
     case 'task': applyTaskSnapshot(data); break;
+    case 'moduleState': handleModuleStateEvent(data); break;
     case 'ratings': {
       // 后台 24 小时评分刷新推送：合并进内存评分表并刷新导航页
       const r = data && data.ratings;
@@ -2157,7 +2330,7 @@ function applyHostState(st) {
   renderEngines(st.engines);
   renderRuntime(st.runtime);
   renderWiki(st.wiki);
-  registerModulePages(Array.isArray(st.modules) ? st.modules : []);
+  registerModulePages((!(s && s.modulesEnabled === false) && Array.isArray(st.modules)) ? st.modules : []);
   setupHostAnalyzeUi();
   document.getElementById('sampleCard').style.display = 'none';
   demoCard.style.display = 'none';
@@ -2183,6 +2356,7 @@ async function hostInit() {
   }
   loadAnnouncement();
   loadCommunity();
+  refreshModules();
 }
 
 document.addEventListener('keydown', e => {

@@ -69,7 +69,9 @@ public static class ModuleHost
 
     public static bool Enabled => false;
 
-    public static string StateFile => Path.Combine(AppPaths.DataDir, "modules-state.json");
+    public static string StateFileOverride { get; set; }
+
+    public static string StateFile => string.IsNullOrEmpty(StateFileOverride) ? Path.Combine(AppPaths.DataDir, "modules-state.json") : StateFileOverride;
 
     public static ModuleStateFile LoadState()
     {

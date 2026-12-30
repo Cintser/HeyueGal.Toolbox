@@ -449,6 +449,7 @@ public partial class MainWindow : Window
                 try { RevokeDragDrop(h); } catch { }
             }
             try { _ratingsTimer?.Dispose(); } catch { }
+            try { ModuleSupervisor.ShutdownAll(); } catch { }
             Web.Dispose();
         }
         catch
@@ -714,12 +715,62 @@ public partial class MainWindow : Window
                     wiki = _wiki,
                     runtime = RuntimeService.Scan(),
                     engines = _engines.Describe(),
-                    modules = ModuleHost.List().Modules
+                    modules = ModuleHost.List().Modules.Where(m => m.State == "enabled").ToList()
                 };
             }
             case "module.list":
             {
                 return ModuleHost.List();
+            }
+            case "module.checkUpdate":
+            {
+                return await ModuleInstaller.CheckUpdateAsync(ModuleCtx());
+            }
+            case "module.install":
+            {
+                return await ModuleInstaller.InstallAsync(GetString(payload, "id"), ModuleCtx());
+            }
+            case "module.update":
+            {
+                return await ModuleInstaller.UpdateAsync(GetString(payload, "id"), ModuleCtx());
+            }
+            case "module.uninstall":
+            {
+                bool purge = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("purgeData", out var pd) && pd.ValueKind == JsonValueKind.True;
+                return ModuleInstaller.Uninstall(GetString(payload, "id"), purge, ModuleCtx());
+            }
+            case "module.setEnabled":
+            {
+                bool en = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("enabled", out var enEl) && enEl.ValueKind == JsonValueKind.True;
+                return ModuleInstaller.SetEnabled(GetString(payload, "id"), en, ModuleCtx());
+            }
+            case "module.call":
+            {
+                var mid = GetString(payload, "id") ?? "";
+                var method = GetString(payload, "method") ?? "";
+                var args = new Dictionary<string, object>();
+                if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("params", out var pr) && pr.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var pp in pr.EnumerateObject())
+                    {
+                        args[pp.Name] = pp.Value.ValueKind == JsonValueKind.String ? pp.Value.GetString()
+                            : pp.Value.ValueKind == JsonValueKind.Number ? (pp.Value.TryGetInt64(out var l) ? l : 0)
+                            : pp.Value.ValueKind == JsonValueKind.True ? true
+                            : pp.Value.ValueKind == JsonValueKind.False ? false
+                            : (object)null;
+                    }
+                }
+                var raw = ModuleSupervisor.Call(mid, method, args, 5000);
+                if (raw == null) return new { ok = false, error = "module_not_running" };
+                try
+                {
+                    using var rdoc = JsonDocument.Parse(raw);
+                    return new { ok = true, result = rdoc.RootElement.Clone() };
+                }
+                catch
+                {
+                    return new { ok = true, result = raw };
+                }
             }
             case "window":
             {
@@ -1211,6 +1262,20 @@ public partial class MainWindow : Window
     {
         yield return PagesDataBase + file;
         yield return AppSettings.DefaultRepoRaw + "data/" + file;
+    }
+
+    private ModuleInstallContext ModuleCtx()
+    {
+        return new ModuleInstallContext
+        {
+            HostVersion = AppInfo.Version,
+            RegistryUrls = AppDataCandidates("modules.json").ToList(),
+            SigUrls = AppDataCandidates("modules.json.sig").ToList(),
+            PackageMirrorBase = PagesDataBase + "packages/",
+            Emit = (id, data) => PostEvent("moduleState", data),
+            OnEnable = (id, rec) => ModuleSupervisor.Enable(id, rec, AppPaths.ModulesDir, Path.Combine(AppPaths.DataDir, "module-data"), AppInfo.Version, (mid, d) => PostEvent("moduleState", d)),
+            OnDisable = id => ModuleSupervisor.Disable(id)
+        };
     }
 
     /// <summary>多数据源并发竞速：谁先成功用谁，避免某个源超时拖慢整体（单源限时）。</summary>
