@@ -1,0 +1,29 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>游戏库</title><link rel="stylesheet" href="module.css">
+<body data-module="gamecenter">
+<header><div><h1>游戏库</h1><p class="muted" id="stats">正在读取本地游戏…</p></div><div class="bar" id="libraryTools"><button class="primary" id="scan">选择目录扫描</button><button id="manual">添加游戏</button></div></header>
+<dialog id="decision" aria-labelledby="decisionTitle"><h2 id="decisionTitle"></h2><p id="decisionBody"></p><p id="decisionHint" class="muted"></p><footer><button id="decline" autofocus>取消</button><button class="primary" id="accept">确认</button></footer></dialog>
+<div id="notice" role="status"></div>
+<section id="patches" hidden>
+<header><div class="grow"><h2 id="patchTitle"></h2><p class="muted" id="patchStats"></p></div><button id="patchBack">返回游戏库</button></header>
+<div class="box">
+<section id="saveSources" hidden>
+<div class="bar" style="margin-top:0"><h2 class="grow">游戏存档位置</h2><button id="saveAgain">重新查找</button><button id="saveSystem" title="仅查找文档、Saved Games 和 AppData 下与本游戏名称匹配的位置">查找系统目录</button><button id="saveForget" hidden>忘记位置</button></div>
+<p id="saveHint" class="muted" role="status"></p>
+<div class="bar" id="sourcePicker"><select id="saveChoice" class="grow" aria-label="选择要备份的存档位置"></select><button id="saveNow" class="primary" disabled>备份所选存档</button></div>
+<p id="sourcePath"></p><small id="sourceMeta"></small>
+</section>
+<div class="bar" style="margin-top:0"><input class="grow" id="patchName" maxlength="128" placeholder="补丁名（默认用文件名）" aria-label="补丁名称"><input id="patchVersion" size="10" maxlength="64" placeholder="版本号" aria-label="版本号"><input class="grow" id="patchNote" maxlength="256" placeholder="备注，例如适用的游戏版本" aria-label="补丁备注"></div>
+<div class="bar" style="margin-bottom:0"><button class="primary" id="patchFile">备份文件</button><button id="patchFolder">备份文件夹</button><label id="rememberLabel" hidden><input type="checkbox" id="rememberSource" checked> 备份成功后记住位置</label><small class="grow" id="backupTip"></small></div></div>
+<div class="bar"><h2 class="grow" id="patchHeading">补丁备份</h2><input type="search" id="patchSearch" placeholder="搜索名称、版本或备注" aria-label="搜索补丁"><button id="patchHistory">已归档</button></div>
+<div id="patchRows" class="list"></div>
+<section id="patchFiles" class="box" hidden><header><h2 id="fileTitle"></h2><button id="hideFiles">关闭清单</button></header><div id="fileRows"></div><footer><small id="fileRange"></small><div class="bar"><button id="filePrev">上一页</button><button id="fileNext">下一页</button></div></footer></section>
+</section>
+<section class="box" id="candidates" hidden>
+<header><div class="grow"><h2 id="found"></h2><p class="muted" id="scanSummary"></p></div><button id="done">返回游戏库</button></header>
+<div id="choices" class="list"></div>
+<details id="otherFiles" hidden><summary id="otherTitle"></summary><div id="excluded" class="list"></div></details>
+</section>
+<section id="library"><form class="bar" id="filters"><input id="keyword" type="search" class="grow" placeholder="搜索游戏、厂商或备注" aria-label="关键词"><input id="tag" placeholder="标签，用逗号分隔" size="16" aria-label="标签"><select id="status" aria-label="游玩状态"><option value="">全部进度</option></select><select id="group" aria-label="分组"><option value="all">我的游戏</option><option value="favorite">已收藏</option><option value="hidden">已隐藏</option><option value="missing">路径失效</option><option value="removed">已移出</option></select><button type="submit">筛选</button></form>
+<div class="list" id="rows"></div><footer><small id="range"></small><div class="bar"><button id="prev">上一页</button><button id="next">下一页</button></div></footer></section>
+<dialog id="editor"><h2>编辑游戏资料</h2><small id="editPath"></small><div class="bar manage-actions"><button id="relocate">重新定位启动程序</button><button id="removeGame">移出游戏库</button><small id="manageHint" role="status"></small></div><form id="details"><div class="cols"><label>游戏名称<input id="name" required maxlength="256"></label><label>开发商<input id="developer" maxlength="256"></label><label>游玩状态<select id="progress"></select></label><label>标签<input id="tags" placeholder="多个标签用逗号分隔"></label><label class="wide">备注<textarea id="notes" rows="3" maxlength="4096"></textarea></label></div><label><input type="checkbox" id="favorite"> 收藏</label>　<label><input type="checkbox" id="hidden"> 隐藏</label><footer><button type="button" id="cancel">取消</button><button class="primary" id="save">保存资料</button></footer></form></dialog>
+<script type="module">import { standaloneUI } from './bridge.js'; import { mountGameCenter } from './app.js'; mountGameCenter(standaloneUI());</script></body></html>

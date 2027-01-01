@@ -45,12 +45,14 @@ public static class WikiService
         return await SyncFromTextAsync(json, url, manifestUrl);
     }
 
-    public static async Task<WikiState> SyncFromTextAsync(string json, string sourceUrl, string manifestUrl = null)
+    public static async Task<WikiState> SyncFromTextAsync(string json, string sourceUrl, string manifestUrl = null, string version = null)
     {
         if (!TryParse(json, out var state)) throw new InvalidDataException("数据不是有效的 Wiki 清单");
-        File.WriteAllText(AppPaths.WikiCacheFile, json);
+        var temp=AppPaths.WikiCacheFile+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try { await File.WriteAllTextAsync(temp,json); File.Move(temp,AppPaths.WikiCacheFile,true); }
+        finally { if(File.Exists(temp)) File.Delete(temp); }
         state.SyncedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
-        state.Version = await TryReadManifestVersionAsync(manifestUrl, "wiki") ?? "";
+        state.Version = version ?? await TryReadManifestVersionAsync(manifestUrl, "wiki") ?? "";
         MetaStore.Save(AppPaths.WikiMetaFile, new DataMeta { Version = state.Version, UpdatedAt = state.SyncedAt, Source = sourceUrl });
         return state;
     }

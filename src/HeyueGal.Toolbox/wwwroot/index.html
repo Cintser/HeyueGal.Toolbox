@@ -15,10 +15,10 @@
   --panel-hover:#3c4559;
   --line:rgba(255,255,255,.08);
   --line-strong:rgba(255,255,255,.14);
-  --text:#eef2fa;
-  --text-2:#cfd7e6;
-  --muted:#9aa4ba;
-  --dim:#6f7a90;
+  --base-text:#eef2fa;
+  --base-text-2:#cfd7e6;
+  --base-muted:#9aa4ba;
+  --base-dim:#6f7a90;
   --accent:#8aa6ff;
   --accent-2:#6f86f5;
   --accent-soft:rgba(138,166,255,.16);
@@ -53,10 +53,10 @@ html[data-theme="yin"]{
   --panel-hover:#4b3f79;
   --line:rgba(255,255,255,.1);
   --line-strong:rgba(255,255,255,.17);
-  --text:#f5efff;
-  --text-2:#dbd0f7;
-  --muted:#b0a1d4;
-  --dim:#8475ab;
+  --base-text:#f5efff;
+  --base-text-2:#dbd0f7;
+  --base-muted:#b0a1d4;
+  --base-dim:#8475ab;
   --accent:#bfa0ff;
   --accent-2:#d79be8;
   --accent-soft:rgba(191,160,255,.19);
@@ -85,10 +85,10 @@ html[data-theme="day"]{
   --panel-hover:#d6deec;
   --line:rgba(22,34,64,.1);
   --line-strong:rgba(22,34,64,.18);
-  --text:#1a2233;
-  --text-2:#3b4760;
-  --muted:#68738c;
-  --dim:#97a1b6;
+  --base-text:#1a2233;
+  --base-text-2:#3b4760;
+  --base-muted:#68738c;
+  --base-dim:#97a1b6;
   --accent:#5b7cfa;
   --accent-2:#7c6bf0;
   --accent-soft:rgba(91,124,250,.12);
@@ -109,7 +109,30 @@ html[data-theme="day"]{
   --track:rgba(22,34,64,.08);
   --win-shadow:0 26px 70px rgba(40,60,110,.22);
 }
-html[data-theme="custom"]{}
+/* Full range over the wallpaper, restrained adjustment on opaque controls. */
+html[data-theme],html:not([data-theme]){
+  --font-target:#fff;--font-strength:0%;--ink-strength:0%;
+  --text:color-mix(in srgb,var(--base-text),var(--font-target) var(--ink-strength));
+  --text-2:color-mix(in srgb,var(--base-text-2),var(--font-target) var(--ink-strength));
+  --muted:color-mix(in srgb,var(--base-muted),var(--font-target) var(--ink-strength));
+  --dim:color-mix(in srgb,var(--base-dim),var(--font-target) var(--ink-strength));
+  --on-photo:color-mix(in srgb,var(--base-text),var(--font-target) var(--font-strength));
+  --sub-on-photo:color-mix(in srgb,var(--base-muted),var(--font-target) var(--font-strength));
+  --nav-active:color-mix(in srgb,var(--accent),var(--font-target) var(--nav-strength,0%));
+  --photo-edge:none;--icon-edge:none;
+}
+html[data-theme="custom"],html[data-font-edge]{
+  --photo-edge:0 1px 3px var(--edge-color,#080e1acc),0 0 6px var(--edge-color,#080e1acc);
+  --icon-edge:drop-shadow(0 1px 2px var(--edge-color,#080e1acc));
+}
+.rail .nav,.phead p,.phead h1,.sec-title h2,.titlebar .appname{text-shadow:var(--photo-edge)}
+.rail .nav,.page .phead p,.page .sec-title h2{color:var(--sub-on-photo)}
+.page .phead h1,.rail .nav:hover,.titlebar .appname{color:var(--on-photo)}
+.rail .nav.active{color:var(--nav-active);font-weight:600}
+.rail .nav svg{filter:var(--icon-edge)}
+.rail .nav.active svg{stroke-width:1.9}
+.look-range#lookFont:focus-visible{outline:2px solid var(--accent);outline-offset:6px}
+
 *{box-sizing:border-box;margin:0;padding:0}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
@@ -137,7 +160,9 @@ svg{display:block;flex:none}
   position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
   width:min(1180px,94vw,calc(88vh * 5 / 3));
   aspect-ratio:5/3;
-  border-radius:18px;overflow:hidden;
+  /* A scaled wallpaper can extend past the shell. Clip it without creating a
+     scroll container that scrollIntoView() could move along with the title bar. */
+  border-radius:18px;overflow:clip;
   background:var(--bg);
   box-shadow:var(--win-shadow),0 0 0 1px var(--line);
   transition:width .34s var(--ease),height .34s var(--ease),background .3s var(--ease);
@@ -202,10 +227,16 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .main{flex:1;min-width:0;position:relative;overflow:hidden}
 .page{
   position:absolute;inset:0;overflow-y:auto;padding:24px 28px 36px 24px;
-  opacity:0;transform:translateY(10px);pointer-events:none;visibility:hidden;
-  transition:opacity .24s var(--ease),transform .24s var(--ease),visibility .24s;
+  /* An opacity transition here isolates every backdrop filter from the wallpaper. */
+  visibility:hidden;pointer-events:none;
+  --glass-fill:color-mix(in srgb,var(--panel) var(--card-tint),transparent);
+  --glass-filter:blur(var(--card-blur)) saturate(1.25);
 }
-.page.active{opacity:1;transform:none;pointer-events:auto;visibility:visible}
+.page.active{visibility:visible;pointer-events:auto}
+@media(prefers-reduced-motion:no-preference){
+  .page.active>.phead{animation:page-title-in .16s var(--ease)}
+  @keyframes page-title-in{from{transform:translateY(4px)}to{transform:none}}
+}
 .page::-webkit-scrollbar{width:8px}
 .page::-webkit-scrollbar-thumb{background:var(--track);border-radius:8px}
 
@@ -245,7 +276,7 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .sec-title h2{font-size:12.5px;font-weight:600;color:var(--muted);letter-spacing:.6px}
 
 .card{
-  background:color-mix(in srgb,var(--panel) var(--card-tint),transparent);backdrop-filter:blur(var(--card-blur)) saturate(1.25);border:1px solid var(--line);border-radius:var(--r);padding:15px 17px;
+  background:var(--glass-fill);backdrop-filter:var(--glass-filter);border:1px solid var(--line);border-radius:var(--r);padding:15px 17px;
   transition:border-color .2s var(--ease),background .3s var(--ease),opacity .25s var(--ease),transform .25s var(--ease);
 }
 .card + .card{margin-top:10px}
@@ -258,6 +289,54 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .fmeta{font-size:11.5px;color:var(--muted);margin-left:auto;white-space:nowrap}
 .card-actions{display:flex;gap:8px}
 
+.view-switch{display:flex;gap:3px;padding:3px;border:1px solid var(--line);border-radius:11px;background:var(--panel)}
+.view-switch button{display:flex;align-items:center;gap:6px;padding:5px 11px;color:var(--muted);font-size:12px;border-radius:8px}
+.view-switch button:hover,.rv-row:hover{color:var(--text);background:var(--panel-2)}
+.view-switch button[aria-pressed=true],.rv-row[aria-pressed=true]{color:var(--accent);background:var(--accent-soft)}
+#pwModal .pw-row{flex-wrap:wrap}
+#taskList .fname{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#taskList .card-head>:not(.fname){flex:none}
+.rv{container-type:inline-size;--rv-tone:var(--muted);font-size:12px}
+.rv [data-state=ok]{--rv-tone:var(--ok)}
+.rv [data-state=locked],.rv [data-state=blocked]{--rv-tone:var(--err)}
+.rv-tools,.rv-info,.rv-key,.rv-row,.rv-label{display:flex;align-items:center;gap:8px}
+.rv-tools{justify-content:space-between;color:var(--muted);margin-bottom:6px;flex-wrap:wrap}
+.rv-tools select{max-width:62%;padding:4px 8px;border:1px solid var(--line-strong);border-radius:7px;background:var(--panel-2);color:var(--text);font:inherit}
+.rv-strip{overflow-x:auto;scrollbar-width:thin}
+.rv-path{display:flex;align-items:center;justify-content:center;min-width:max-content;padding:6px 10px 4px;isolation:isolate;position:relative}
+.rv-wall{display:flex;flex-direction:column;align-items:center;flex:0 0 94px;width:94px;color:var(--text-2);gap:3px;position:relative;border-radius:8px}
+.rv-wall:not(:last-child):after{content:'';position:absolute;z-index:-1;top:59px;left:50%;width:100%;border-top:2px dashed var(--line-strong)}
+.rv-wall svg{color:var(--rv-tone);width:110px;height:118px;overflow:visible;transition:transform .2s var(--ease)}
+.rv-wall:hover svg,.rv-wall[aria-pressed=true] svg{transform:translateY(-4px)}
+.rv-wall[aria-pressed=true] .rv-label{color:var(--accent);font-weight:600}
+.rv-wall .rv-label{max-width:100%;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-mark{color:var(--rv-tone);font-size:11px;white-space:nowrap}
+.rv-scan{animation:rv-sweep 1.2s ease-in-out infinite alternate}
+@keyframes rv-sweep{from{transform:translateY(-28px)}to{transform:translateY(28px)}}
+.rv-enter{animation:rv-rise .32s var(--ease)}
+@keyframes rv-rise{from{opacity:.25;transform:translateY(7px)}to{opacity:1;transform:none}}
+.rv-key{justify-content:center;gap:5px 16px;flex-wrap:wrap;color:var(--muted);font-size:11px;margin:8px 0 10px}
+.rv-key span{display:inline-flex;gap:6px;align-items:center}
+.rv-key i{display:inline-block;width:11px;height:12px;border-radius:2px;transform:skewY(18deg);border:1px solid var(--rv-tone);background:color-mix(in srgb,var(--rv-tone) var(--fill),transparent)}
+.rv-info{border-top:1px solid var(--line);margin-top:6px;padding-top:9px;flex-wrap:wrap;overflow-wrap:anywhere}
+.rv-info>div{flex:1;min-width:145px;color:var(--muted)}
+.rv-info strong{display:block;color:var(--text);font-weight:500;unicode-bidi:plaintext}
+.rv-entries{margin-top:6px;max-height:128px;overflow:auto;color:var(--muted);overflow-wrap:anywhere}
+.rv-entries summary{cursor:pointer;color:var(--accent);padding:2px 0}
+.rv-entries div{border-left:1px solid var(--line-strong);padding:2px 10px;margin-left:5px;unicode-bidi:plaintext}
+.rv-tree{max-height:236px;overflow:auto;scrollbar-width:thin;padding:2px 0}
+.rv-row{width:100%;border-radius:8px;text-align:left;padding:7px 9px;color:var(--text-2);font-size:12px;gap:9px}
+.rv-row svg{width:20px;height:20px;flex:none;color:var(--rv-tone)}
+.rv-branch{border-left:1px solid var(--line-strong);margin-left:18px;padding-left:10px;position:relative}
+.rv-branch>.rv-row:before{position:absolute;left:0;width:11px;height:16px;margin-top:-15px;border:solid var(--line-strong);border-width:0 0 1px 0;border-radius:0 0 0 7px;content:''}
+.rv-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext}
+.rv-kind{font-size:11px;color:var(--muted);white-space:nowrap}
+.rv-file{max-width:120px;overflow-wrap:anywhere;padding:8px;text-align:center;color:var(--muted);font-size:11px}
+.rv-file svg{width:32px;display:block;margin:0 auto 6px;color:var(--text-2)}
+.rv-file span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rv button:focus-visible,.view-switch button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@container(max-width:560px){.rv-branch{margin-left:9px;padding-left:6px}.rv-kind{display:none}.rv-wall{flex-basis:82px;width:82px}.rv-wall svg{width:96px}}
+@media(prefers-reduced-motion:reduce){.rv *{animation:none!important;transition:none!important}}
 .pipe{display:flex;align-items:flex-start;padding:2px 2px 0;overflow-x:auto}
 .node{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:82px;flex:none}
 .dot{
@@ -371,6 +450,24 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .set-group{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:2px 18px;margin-bottom:11px}
 .set-row{display:flex;align-items:center;gap:16px;padding:11px 0}
 .set-row + .set-row{border-top:1px solid var(--line)}
+#railSettings [hidden]{display:none}
+#railSettings .set-row>div:first-child{min-width:0}
+#railSummary{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#railEditor{border-top:1px solid var(--line);padding:6px 0 10px}
+#railList{list-style:none;margin:0;padding:0;counter-reset:rail}
+#railList li{display:flex;align-items:center;gap:10px;min-height:36px;padding:2px 6px;border-radius:9px;font-size:13px;counter-increment:rail}
+#railList li::before{content:counter(rail,decimal-leading-zero);font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted)}
+#railList li:hover,#railList li:focus-within{background:var(--panel-2)}
+#railList .rail-handle{display:flex;align-items:center;gap:12px;min-height:32px;flex:1;cursor:grab;touch-action:none}
+.rail-handle::before{content:'';width:10px;height:15px;background:radial-gradient(circle,currentColor 1px,transparent 1.4px) 0 0/5px 5px;color:var(--muted)}
+.rail-handle svg{width:17px;height:17px;color:var(--accent)}
+#railList li.moving{background:var(--accent-soft);color:var(--accent)}
+#railList li.moving .rail-handle{cursor:grabbing}
+#railList button{display:grid;place-items:center;width:30px;height:28px;border-radius:7px;color:var(--text-2)}
+#railList button:hover:enabled{color:var(--accent);background:var(--accent-soft)}
+#railList button:disabled{opacity:.22;cursor:default}
+#railList button:focus-visible{outline:2px solid var(--accent)}
+#railStatus{margin:5px 0 0 6px}
 .set-label{font-size:13px}
 .set-desc{font-size:11.5px;color:var(--muted);margin-top:1px}
 .look-ctl{gap:12px}
@@ -378,6 +475,9 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .look-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:14px;border-radius:50%;background:var(--accent);border:2px solid var(--panel);box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:pointer}
 .look-val{min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
 .set-ctl{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
+.set-ctl select{font:inherit;font-size:13px;padding:6px 10px;border:1px solid var(--line-strong);border-radius:9px;background:var(--panel-2);color:var(--text);cursor:pointer;max-width:100%}
+.set-ctl select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.set-ctl select option{background:var(--panel);color:var(--text)}
 .toggle{width:38px;height:21px;border-radius:999px;background:var(--panel-3);position:relative;transition:background .2s var(--ease)}
 .toggle::after{content:"";position:absolute;top:2.5px;left:2.5px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .22s var(--ease),background .2s}
 .toggle.on{background:var(--accent)}
@@ -422,7 +522,7 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .pw-row .chk{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
 .pw-row .chk i{width:14px;height:14px;border-radius:4px;border:1px solid var(--line-strong);display:inline-block}
 .pw-row .chk i.on{background:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--modal-bg)}
-.pw-btns{margin-left:auto;display:flex;gap:8px}
+#rememberControls:not([hidden]){display:flex;align-items:center;justify-content:space-between;margin:9px 0}#useSaved[hidden]{display:none}#rememberChk{accent-color:var(--accent)}.pw-btns{margin-left:auto;display:flex;gap:8px}
 .pw-field{position:relative;display:flex;align-items:center}
 .pw-field .pw-input{padding-right:104px}
 .pw-tools{position:absolute;right:6px;display:flex;gap:2px}
@@ -457,7 +557,7 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
   box-shadow:var(--win-shadow);opacity:0;transform:translateY(-6px) scale(.98);pointer-events:none;visibility:hidden;
   transition:opacity .2s var(--ease),transform .2s var(--ease),visibility .2s;
 }
-.popover.show{opacity:1;transform:none;pointer-events:auto;visibility:visible}
+#installBtn[hidden]{display:none}#updateStatus{max-width:380px;overflow-wrap:anywhere}#updatePop{width:322px;max-width:90vw;z-index:55}#updatePop p{line-height:1.7}.popover.show{opacity:1;transform:none;pointer-events:auto;visibility:visible}
 .popover h4{font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px}
 .ver-tag{font-size:10.5px;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:1px 7px}
 .popover p{font-size:12px;color:var(--muted);margin:8px 0 12px}
@@ -478,15 +578,33 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 .help-sheet h3{font-size:15px;font-weight:600;margin-bottom:12px}
 .help-item{display:flex;align-items:center;justify-content:space-between;padding:8px 0;font-size:12.5px;color:var(--text-2)}
 .help-item + .help-item{border-top:1px solid var(--line)}
-.guide-modal{width:540px;max-height:82vh;display:flex;flex-direction:column}
-.guide-body{overflow-y:auto;margin:10px 0 12px;padding-right:4px;font-size:12.5px;color:var(--text-2);line-height:1.7;user-select:text}
-.guide-body h4{font-size:12.5px;font-weight:600;color:var(--text);margin:12px 0 4px}
-.guide-body h4:first-child{margin-top:0}
-.guide-body p{margin:3px 0}
-.guide-body ul{padding-left:18px;margin:3px 0}
-.guide-body li{margin:2px 0}
-.guide-body code{background:var(--panel-3);border-radius:5px;padding:1px 5px;font-size:11.5px;font-family:Consolas,monospace;color:var(--accent)}
-.guide-cmd{background:var(--panel-2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font:11px/1.65 Consolas,monospace;color:var(--text-2);white-space:pre-wrap;word-break:break-all;margin:4px 0 0}
+.help-item button{min-width:68px}
+#linkConfirm{width:min(420px,90vw);margin:auto;padding:18px 22px 20px;border:1px solid #cdd9e8;border-radius:14px;color:#414958;background:#fafbfc;box-shadow:0 16px 55px #0003}
+#linkConfirm::backdrop{background:rgba(12,20,34,.42);backdrop-filter:blur(3px)}
+#linkConfirm h3{color:#0969ce;font-size:20px;font-weight:500;padding-bottom:10px;border-bottom:2px solid currentColor}
+#linkConfirm p{font-size:14px;line-height:1.65;margin:14px 0 18px}
+#linkConfirm .link-actions{display:flex;justify-content:flex-end;gap:12px}
+#linkConfirm button{padding:7px 16px;font-size:13px;border:1px solid currentColor;border-radius:6px}
+#linkConfirm #linkOpen{color:#0765c8}
+#linkConfirm button:hover{background:#e8edf4}
+#linkConfirm #linkOpen:hover{background:#e5f1ff}
+#linkConfirm button:focus-visible{outline:2px solid #0969ce;outline-offset:3px}
+#noticeBtn{position:relative}
+#noticeBtn.has-new .udot{display:block}
+#announceMask .help-sheet{width:min(500px,90vw);max-height:86vh;display:flex;flex-direction:column}
+.ann-toolbar,.ann-actions,.ann-opt{display:flex;align-items:center;gap:9px}
+.ann-toolbar{justify-content:space-between;color:var(--muted);font-size:12px;margin-bottom:14px}
+.ann-toolbar>span{display:inline-flex;align-items:center;gap:7px}
+.ann-toolbar select{font:inherit;max-width:70%;color:var(--text);border:1px solid var(--line-strong);border-radius:8px;background:var(--panel-2);padding:5px 8px}
+#annTitle,#annBody{overflow-wrap:anywhere}
+#announceMask #annTitle{font-size:17px;margin-bottom:4px}
+#annMeta{color:var(--muted);font-size:11.5px;margin-bottom:14px}
+#annBody{white-space:pre-wrap;line-height:1.85;font-size:13px;overflow:auto;color:var(--text-2);user-select:text;padding:2px 7px 8px 0}
+.ann-actions{justify-content:space-between;margin-top:12px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.ann-opt{cursor:pointer;color:var(--text-2)}
+.ann-opt input{accent-color:var(--accent);width:15px;height:15px}
+#announceMask [hidden]{display:none!important}
+#annClose{min-width:80px;margin-left:auto}
 .kbd{font-size:11px;color:var(--muted);background:var(--panel-2);border-radius:6px;padding:2px 8px;font-family:Consolas,monospace}
 .help-note{font-size:11.5px;color:var(--dim);margin-top:12px}
 
@@ -522,7 +640,35 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 
 .an-map-card{margin-top:10px;padding:14px 16px 12px}
 .an-head{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--muted);letter-spacing:.5px}
-.an-badge{font-size:10.5px;background:var(--panel-2);border-radius:6px;padding:1px 7px;color:var(--muted)}
+.an-head{flex-wrap:wrap;gap:10px;letter-spacing:0}
+.an-tabs{display:flex;gap:18px;font-size:13px}
+.an-tabs button{padding:6px 1px;border-bottom:2px solid transparent}
+.an-tabs button[aria-pressed=true]{border-color:var(--accent);color:var(--text);font-weight:600}
+.an-tabs button:disabled{color:var(--dim);cursor:default}
+.an-tabs button:not(:disabled):hover{color:var(--accent)}
+#anMapCard [hidden]{display:none!important}
+#anVisual{min-height:196px;padding:10px 0 0}
+#anVisual .rv-tools{margin:2px 0 4px}
+#anVisual .rv-info{align-items:flex-start;line-height:1.7}
+#anVisual .rv-info>div{color:var(--text-2)}
+#anVisual .rv-info strong{font-weight:600;margin-bottom:2px}
+#anVisual .rv-entries div{padding-block:3px}
+#anVisual .rv-wall:disabled{cursor:default;opacity:.65}
+#anVisual .rv-wall:disabled svg{transform:none}
+#anVisual .rv-wall[data-state=pending] svg{color:var(--dim)}
+#anVisual .rv-wall[data-state=wait] svg{color:var(--accent)}
+#anVisual [data-state=known]{--rv-tone:var(--accent)}
+#anVisual [data-state=sealed],#anVisual [data-state=limited]{--rv-tone:var(--warn)}
+#anVisual .rv-row[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
+#anVisual .rv-info .btn{flex:none}
+#anVisual .rv-info .an-fact{display:block;text-align:left;overflow-wrap:anywhere;max-width:100%}
+#anVisual .rv-info .an-fact+.an-fact{margin-top:3px}
+#anMapCard .mroot{max-width:26%;overflow-wrap:anywhere}
+#anMapCard .mroot svg{flex:none}
+#anMapCard .mleaf{text-align:left;overflow-wrap:anywhere}
+#anMapCard .mbranch:has(.mleaf:focus-visible) .mb-node{border-color:var(--accent)}
+@media(prefers-reduced-motion:reduce){#anMapCard *{animation:none!important;transition:none!important}}
+
 .mind{display:flex;align-items:center;min-height:200px;padding:14px 2px 6px;overflow-x:auto}
 .mind::-webkit-scrollbar{height:6px}
 .mind::-webkit-scrollbar-thumb{background:var(--track);border-radius:6px}
@@ -554,6 +700,7 @@ html[data-theme="custom"] .custom-img,html[data-theme="custom"] .custom-scrim{di
 
 .an-result{display:none;margin-top:10px;padding:14px 16px}
 .an-result.show{display:block;animation:leafIn .3s var(--ease)}
+#resGo[hidden]{display:none!important}
 .res-label{font-size:11px;color:var(--muted);letter-spacing:.5px;margin-bottom:4px}
 .res-text{font-size:13.5px;font-weight:600;line-height:1.6}
 .res-btns{display:flex;gap:8px;margin-top:11px}
@@ -610,15 +757,16 @@ html[data-host="1"] body{background:var(--bg)}
 #page-nav.active{display:flex}
 .nv-wrap{display:flex;gap:16px;flex:1;min-width:0;min-height:0;width:100%}
 .nv-side{width:148px;flex:none;display:flex;flex-direction:column;gap:2px;overflow-y:auto}
-.nv-label{font-size:11px;color:var(--dim);padding:8px 12px 4px;letter-spacing:.5px}
-.nv-cat{text-align:left;font-size:12.5px;padding:8px 12px;border-radius:10px;color:var(--muted);border-left:3px solid transparent;transition:all .18s var(--ease)}
-.nv-cat:hover{background:var(--panel-2);color:var(--text)}
-.nv-cat.on{background:var(--accent-soft);color:var(--accent);border-left-color:var(--accent);font-weight:600}
+.nv-label,.nv-cat,.nv-head h2,.nv-count,.nv-updated{text-shadow:var(--photo-edge);color:var(--sub-on-photo)}
+.nv-label{font-size:11px;padding:8px 12px 4px;letter-spacing:.5px}
+.nv-cat{text-align:left;font-size:12.5px;padding:8px 12px;border-radius:10px;border-left:3px solid transparent;transition:background .18s var(--ease),border-color .18s var(--ease)}
+.nv-cat:hover{background:var(--line);color:var(--on-photo)}
+.nv-cat.on{background:var(--accent-soft);color:var(--nav-active);border-left-color:currentColor;font-weight:600}
 .nv-main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
 .nv-head{display:flex;align-items:flex-end;gap:12px;margin-bottom:14px;flex-wrap:wrap}
-.nv-head h2{font-size:20px;font-weight:700}
-.nv-count{font-size:11.5px;color:var(--muted);margin-top:2px}
-.nv-updated{font-size:11px;color:var(--dim);margin-top:1px}
+.nv-head h2{font-size:20px;font-weight:700;color:var(--on-photo)}
+.nv-count{font-size:11.5px;margin-top:2px}
+.nv-updated{font-size:11px;margin-top:1px}
 .nv-refresh{flex:none;margin-bottom:1px}
 .nv-refresh.hasupd{border-color:var(--accent-line);color:var(--accent)}
 .nv-refresh:disabled{opacity:.55}
@@ -632,7 +780,7 @@ html[data-host="1"] body{background:var(--bg)}
 .nv-grid{flex:1;overflow-y:auto;overflow-x:hidden;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:2px 6px 16px 2px;align-content:start;grid-auto-rows:max-content}
 .nv-grid::-webkit-scrollbar{width:8px}
 .nv-grid::-webkit-scrollbar-thumb{background:var(--track);border-radius:8px}
-.nv-card{background:color-mix(in srgb,var(--panel) var(--card-tint),transparent);backdrop-filter:blur(var(--card-blur)) saturate(1.25);border:1px solid var(--line);border-radius:14px;padding:14px 14px 14px;display:flex;flex-direction:column;gap:7px;transition:all .2s var(--ease);min-width:0;min-height:0}
+.nv-card{background:var(--glass-fill);backdrop-filter:var(--glass-filter);border:1px solid var(--line);border-radius:14px;padding:14px 14px 14px;display:flex;flex-direction:column;gap:7px;transition:transform .2s var(--ease),border-color .2s var(--ease);min-width:0;min-height:0}
 .nv-card .nv-row{min-width:0}
 .nv-grid > *{min-width:0}
 .nv-card:hover{border-color:var(--accent-line);transform:translateY(-2px)}
@@ -704,8 +852,12 @@ html[data-host="1"] body{background:var(--bg)}
     <div class="titlebar">
       <img class="logo-img" src="assets/biglogo.png" alt="合月亭">
       <div class="appname">合月亭｜GAL工具箱</div>
-      <div class="ver" id="appVer">v2.0</div>
+      <div class="ver" id="appVer" data-product-version>v1.1.3</div>
       <div class="tb-space"></div>
+      <button class="tb-btn" id="noticeBtn" title="公告" aria-label="公告" aria-haspopup="dialog">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 10a6.5 6.5 0 0 1 13 0c0 5 2.5 5 2.5 7H3c0-2 2.5-2 2.5-7ZM10 20a2.4 2.4 0 0 0 4 0M12 2v1.5"/></svg>
+        <i class="udot" id="annDot"></i>
+      </button>
       <button class="tb-btn" id="helpBtn" title="关于" aria-label="关于">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.2a2.7 2.7 0 1 1 3.9 2.4c-.8.4-1.3 1-1.3 1.9"/><circle cx="12" cy="17.2" r=".6" fill="currentColor" stroke="none"/></svg>
       </button>
@@ -769,7 +921,12 @@ html[data-host="1"] body{background:var(--bg)}
             <button class="btn ghost sm" id="pickBtn" style="margin-top:4px">选择文件…</button>
           </div>
 
-          <div class="sec-title"><h2>最近任务</h2></div>
+          <div class="sec-title"><h2>最近任务</h2>
+            <div id="resourceView" class="view-switch" role="group" aria-label="资源透视视图">
+              <button type="button" data-view="wall" aria-pressed="true"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2 5l5 2v11l-5-2zM7 3l5 2v11l-2-1M12 1l5 2v11l-2-1"/></svg>层墙视图</button>
+              <button type="button" data-view="tree" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 6v10h6M4 9h6"/><rect x="2" y="2" width="5" height="4" rx="1"/><rect x="10" y="7" width="7" height="4" rx="1"/><rect x="10" y="14" width="7" height="4" rx="1"/></svg>结构树</button>
+            </div>
+          </div>
 
           <div id="taskList"></div>
 
@@ -907,7 +1064,14 @@ html[data-host="1"] body{background:var(--bg)}
           </div>
 
           <div class="card an-map-card" id="anMapCard">
-            <div class="an-head"><span>推理过程</span><span class="an-badge" id="anModeTag">自动分析</span></div>
+            <div class="an-head">
+              <div class="an-tabs" role="group" aria-label="分析内容">
+                <button type="button" data-pane="steps" aria-pressed="true">推理过程</button>
+                <button type="button" data-pane="files" aria-pressed="false" disabled title="完成分析后可查看">文件结构</button>
+              </div>
+              <div id="analysisView" class="view-switch" role="group" aria-label="分析视图"></div>
+            </div>
+            <div id="anVisual"></div>
             <div class="mind" id="mind">
               <div class="mroot ghost" id="mroot">等待选择文件</div>
               <div class="mbranches" id="mbranches"></div>
@@ -928,8 +1092,7 @@ html[data-host="1"] body{background:var(--bg)}
             <div class="res-evidence" id="resEvidence"></div>
             <div class="res-btns">
               <button class="btn sm primary" id="resGo">按此结果开始解包</button>
-              <button class="btn sm ghost" id="resCopyConcl">复制结论</button>
-              <button class="btn sm ghost" id="resCopy">复制分析报告</button>
+              <button class="btn sm ghost" id="resExport"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>导出分析日志</button>
             </div>
           </div>
 
@@ -970,7 +1133,7 @@ html[data-host="1"] body{background:var(--bg)}
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
                 <input id="wikiSearch" placeholder="搜索条目…" aria-label="搜索条目">
               </div>
-              <span class="sync-meta" id="syncMeta">上次同步 2026-12-20</span>
+              <span class="sync-meta" id="syncMeta">正在读取知识库…</span>
               <button class="btn ghost sm" id="syncBtn">
                 <svg id="syncIco" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg>
                 <span id="syncTxt">同步数据</span>
@@ -1045,10 +1208,20 @@ html[data-host="1"] body{background:var(--bg)}
           <div class="phead">
             <div>
               <h1>设置</h1>
-              <p>外观 · 引擎 · 常规 · 更新 · 关于</p>
+              <p>外观 · 侧栏 · 引擎 · 常规 · 更新 · 关于</p>
             </div>
           </div>
 
+          <div class="set-group" id="railSettings">
+            <div class="set-row">
+              <div><div class="set-label">侧栏排序</div><div class="set-desc" id="railSummary">调整左侧功能和模块的显示顺序</div></div>
+              <div class="set-ctl"><button class="btn sm ghost" id="railReset" hidden>恢复默认顺序</button><button class="btn sm primary" id="railToggle" aria-expanded="false" aria-controls="railEditor">调整排序</button></div>
+            </div>
+            <div id="railEditor" hidden>
+              <ol id="railList" aria-label="侧栏从上到下的顺序"></ol>
+              <div class="set-desc" role="status" id="railStatus"></div>
+            </div>
+          </div>
           <div class="set-group">
             <div class="themes">
               <button class="theme-card active" data-theme="night">
@@ -1079,7 +1252,11 @@ html[data-host="1"] body{background:var(--bg)}
               <div class="set-ctl look-ctl"><input type="range" class="look-range" id="lookBg" min="0" max="100" value="38"><span class="val look-val" id="lookBgVal">38%</span></div>
             </div>
             <div class="set-row">
-              <div><div class="set-label">卡片亮度</div><div class="set-desc">卡片底色的通透程度，0% 实色 · 100% 全透</div></div>
+              <div><label class="set-label" for="lookFont">字体亮度</label><div class="set-desc" id="lookFontHint">向左调暗，向右提亮。侧栏、标题和说明文字同步调整。</div></div>
+              <div class="set-ctl look-ctl"><input type="range" class="look-range" id="lookFont" min="0" max="100" value="50" aria-describedby="lookFontHint"><output for="lookFont" class="val look-val" id="lookFontVal">50%</output></div>
+            </div>
+            <div class="set-row">
+              <div><div class="set-label">卡片透明度</div><div class="set-desc">0% 实色 · 100% 全透，也适用于游戏库和汉化工具</div></div>
               <div class="set-ctl look-ctl"><input type="range" class="look-range" id="lookCard" min="0" max="100" value="38"><span class="val look-val" id="lookCardVal">38%</span></div>
             </div>
             <div class="set-row">
@@ -1094,12 +1271,12 @@ html[data-host="1"] body{background:var(--bg)}
               <div class="set-ctl"><span class="val missing" id="dirVal">未设置</span><button class="btn sm primary" id="dirPick">选择</button></div>
             </div>
             <div class="set-row">
-              <div><div class="set-label">完成后动作</div><div class="set-desc">任务结束后的默认行为</div></div>
-              <div class="set-ctl"><span class="val" id="doneActionVal">仅通知</span><button class="btn sm ghost" id="doneActionBtn">修改</button></div>
+              <div><label class="set-label" for="doneAction">完成后动作</label><div class="set-desc">任务成功后通知、打开输出目录或不做额外操作</div></div>
+              <div class="set-ctl"><select id="doneAction"><option>仅通知</option><option>完成后打开输出目录</option><option>完成后无动作</option></select></div>
             </div>
             <div class="set-row">
-              <div><div class="set-label">记住解压密码</div><div class="set-desc">使用 DPAPI 加密保存，不存明文</div></div>
-              <div class="set-ctl"><button class="toggle on" data-toggle aria-label="记住解压密码"></button></div>
+              <div><div class="set-label">记住解压密码</div><div class="set-desc">仅保存解包成功时勾选的密码。关闭后停用已有记录，清除可永久移除。</div></div>
+              <div class="set-ctl"><button class="btn sm ghost" id="clearSaved">清除已存密码</button><button class="toggle on" role="switch" aria-checked="true" id="allowSaved" aria-label="记住解压密码"></button></div>
             </div>
             <div class="set-row">
               <div><div class="set-label">锁定窗口比例 5:3（横向）</div><div class="set-desc">默认强制 5:3，关闭后窗口可自由拉伸</div></div>
@@ -1109,26 +1286,30 @@ html[data-host="1"] body{background:var(--bg)}
 
           <div class="set-group">
             <div class="set-row">
-              <div><div class="set-label">自动检查软件更新</div><div class="set-desc">从 GitHub Releases 获取版本信息，启动后静默检查</div></div>
-              <div class="set-ctl"><button class="toggle on" data-toggle aria-label="自动检查软件更新"></button></div>
-            </div>
-            <div class="set-row">
-              <div><div class="set-label">自动同步 Wiki 数据</div><div class="set-desc">拉取清单并校验哈希后原子替换，旧版本保留可回滚</div></div>
-              <div class="set-ctl"><button class="toggle on" data-toggle aria-label="自动同步 Wiki 数据"></button></div>
+              <div><div class="set-label">自动同步 Wiki 数据</div><div class="set-desc">启动时同步，校验失败时保留本机内容</div></div>
+              <div class="set-ctl"><button class="toggle" id="autoWiki" role="switch" aria-checked="false" aria-label="自动同步 Wiki 数据"></button></div>
             </div>
           </div>
 
           <div class="set-group">
             <div class="set-row">
-              <div><div class="set-label">更新源</div><div class="set-desc">软件更新与数据清单所在的 GitHub 仓库</div></div>
-              <div class="set-ctl"><span class="val" id="repoVal">Cintser/HeyueGal.Toolbox</span><button class="btn sm ghost">编辑</button></div>
+              <div><div class="set-label">更新源</div><div class="set-desc">仅安装来自官方 GitHub Releases 的软件包</div></div>
+              <div class="set-ctl"><span class="val" id="repoVal">Cintser/HeyueGal.Toolbox</span></div>
             </div>
             <div class="set-row">
-              <div><div class="set-label">软件更新</div><div class="set-desc">从 GitHub Releases 获取版本信息</div></div>
-              <div class="set-ctl"><button class="btn sm ghost" id="checkBtn">检查更新</button></div>
+              <div><div class="set-label">软件更新</div><div class="set-desc" id="updateStatus" role="status">从 GitHub Releases 获取版本信息</div></div>
+              <div class="set-ctl"><button class="btn sm ghost" id="checkBtn">检查更新</button><button class="btn sm primary" id="installBtn" hidden>安装</button></div>
             </div>
             <div class="set-row">
-              <div><div class="set-label">导航数据</div><div class="set-desc">当前版本与最新版本对比（data.check）</div></div>
+              <div><label class="set-label" for="updateMode">更新模式</label><div class="set-desc" id="modeHint">仅在手动检查时获取新版本</div></div>
+              <div class="set-ctl"><select id="updateMode" aria-describedby="modeHint">
+                <option value="auto">自动下载并安装</option>
+                <option value="ask">自动下载并在安装前询问</option>
+                <option value="off" selected>关闭自动更新</option>
+              </select></div>
+            </div>
+            <div class="set-row">
+              <div><div class="set-label">导航数据</div><div class="set-desc">可在导航页手动更新站点列表</div></div>
               <div class="set-ctl"><span class="val val-wide" id="setNavState">尚未检查</span></div>
             </div>
             <div class="set-row">
@@ -1155,12 +1336,12 @@ html[data-host="1"] body{background:var(--bg)}
     </div>
   </div>
 
-  <div class="popover" id="updatePop">
-    <h4>发现新版本 <span class="ver-tag">v0.2.0</span></h4>
-    <p>新增：运行库一键修复；修复：分卷缺失时的提示文案。</p>
+  <div class="popover" id="updatePop" role="dialog" aria-labelledby="updateTitle" aria-describedby="updateMessage">
+    <h4><span id="updateTitle">发现新版本</span><span class="ver-tag"></span></h4>
+    <p id="updateMessage"></p>
     <div class="pop-btns">
-      <button class="btn sm ghost" id="laterBtn">稍后</button>
-      <button class="btn sm primary" id="nowBtn">立即更新</button>
+      <button class="btn sm ghost" id="laterBtn">取消</button>
+      <button class="btn sm primary" id="nowBtn">立即下载并安装</button>
     </div>
   </div>
 
@@ -1168,21 +1349,25 @@ html[data-host="1"] body{background:var(--bg)}
 </div>
 
 <div class="mask" id="pwMask">
-  <div class="modal" id="pwModal" role="dialog" aria-modal="true" aria-label="需要解压密码">
-    <h3>需要解压密码 <span class="layer-chip" id="pwChip">ENC 加密 · S.S.E.</span></h3>
-    <div class="msub" id="pwSub">CLANNAD_FULL.7z · 7z 格式 · 需要输入密码</div>
+  <div class="modal" id="pwModal" role="dialog" aria-modal="true" aria-label="填写文件密码">
+    <h3>填写文件密码 <span class="layer-chip" id="pwChip">ENC 加密 · S.S.E.</span></h3>
+    <div class="msub" id="pwSub">请填写文件密码。</div>
     <div class="attempts" id="attempts">
       <div class="att"><span class="x">✗</span><span>空密码</span><span class="x">失败</span></div>
       <div class="att"><span class="x">✗</span><span>历史密码</span><span class="x">未命中</span></div>
       <div class="att"><span class="x">✗</span><span>包内 / 文件属性</span><span class="x">未发现</span></div>
     </div>
     <div class="pw-field">
-      <input class="pw-input" id="pwInput" type="password" placeholder="输入密码（演示：任意非空内容）" autocomplete="off" aria-label="解压密码">
+      <input class="pw-input" id="pwInput" type="password" placeholder="请输入当前层的密码" autocomplete="off" aria-label="文件密码">
       <div class="pw-tools">
         <button class="pw-ico" id="pwEye" type="button" title="显示密码" aria-label="显示密码"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="m4 4 16 16"/></svg></button>
         <button class="pw-ico" id="pwPaste" type="button" title="粘贴" aria-label="粘贴"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2h-6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h1"/></svg></button>
         <button class="pw-ico" id="pwClear" type="button" title="清空" aria-label="清空"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14"/><path d="M9 7V5h6v2"/><path d="M7 7l1 12h8l1-12"/></svg></button>
       </div>
+    </div>
+    <div id="rememberControls" hidden>
+      <label class="chk"><input id="rememberChk" type="checkbox">记住此密码</label>
+      <button class="btn sm ghost" type="button" id="useSaved" hidden>使用已保存的密码</button>
     </div>
     <div class="pw-hint" id="pwHint"></div>
     <div class="pw-actions" id="pwFailActions" style="display:none">
@@ -1191,9 +1376,9 @@ html[data-host="1"] body{background:var(--bg)}
       <button class="btn sm ghost" id="pwSkipBtn" type="button">跳过此文件</button>
     </div>
     <div class="pw-row">
-      <button class="chk" id="rememberChk"><i id="rememberBox"></i>记住此密码</button>
       <button class="btn sm ghost" id="recoverBtn" style="display:none">破解密码</button>
       <div class="pw-btns">
+        <button class="btn ghost" id="pwLater" type="button" style="display:none">稍后填写</button>
         <button class="btn ghost" id="pwCancel">取消</button>
         <button class="btn primary" id="pwOk">解密</button>
       </div>
@@ -1321,11 +1506,21 @@ html[data-host="1"] body{background:var(--bg)}
 <div class="mask" id="helpMask">
   <div class="help-sheet" role="dialog" aria-modal="true" aria-label="关于">
     <h3>关于</h3>
-    <div class="help-item"><span>合月亭｜GAL工具箱</span><span class="kbd">v2.0</span></div>
-    <div class="help-item"><span>使用说明</span><button class="btn sm ghost" id="guideBtn">查看</button></div>
+    <div class="help-item"><span>合月亭｜GAL工具箱</span><span class="kbd" data-product-version>v1.1.3</span></div>
     <div class="help-item"><span>交流群</span><button class="btn sm ghost" id="joinGroupBtn">加入</button></div>
+    <div class="help-item"><span>反馈</span><button class="btn sm ghost" id="feedbackBtn" aria-haspopup="dialog">去反馈</button></div>
+    <div class="help-item"><span>新功能投票</span><button class="btn sm ghost" id="ideasBtn" aria-haspopup="dialog">去投票</button></div>
   </div>
 </div>
+
+<dialog id="linkConfirm" aria-labelledby="linkTitle" aria-describedby="linkDescription">
+  <h3 id="linkTitle"></h3>
+  <p id="linkDescription"><span id="linkQuestion"></span><br>如果无法打开该网页，请使用 VPN 改善网络环境。</p>
+  <div class="link-actions">
+    <button id="linkOpen">打开</button>
+    <button id="linkCancel" autofocus>取消</button>
+  </div>
+</dialog>
 
 <div class="mask" id="groupMask">
   <div class="help-sheet" style="width:420px" role="dialog" aria-modal="true" aria-label="交流群">
@@ -1339,43 +1534,15 @@ html[data-host="1"] body{background:var(--bg)}
 </div>
 
 <div class="mask" id="announceMask">
-  <div class="help-sheet" style="width:480px" role="dialog" aria-modal="true" aria-label="公告">
+  <div class="help-sheet" role="dialog" aria-modal="true" aria-labelledby="annTitle" aria-describedby="annBody">
+    <div class="ann-toolbar"><span>公告</span><select id="annList" aria-label="查看其他公告" hidden></select></div>
     <h3 id="annTitle">公告</h3>
-    <div class="msub" id="annMeta"></div>
-    <div id="annBody" style="white-space:pre-wrap;line-height:1.7;font-size:13px;max-height:46vh;overflow:auto;margin-top:10px"></div>
-    <div class="pw-row">
-      <button class="btn primary" id="annClose" style="margin-left:auto">知道了</button>
-    </div>
-  </div>
-</div>
-
-<div class="mask" id="guideMask">
-  <div class="modal guide-modal" id="guideModal" role="dialog" aria-modal="true" aria-label="使用说明">
-    <h3>使用说明 <span class="layer-chip" style="color:var(--accent);background:var(--accent-soft)">v2.0</span></h3>
-    <div class="msub">合月亭｜GAL工具箱 · Windows x64 使用要点</div>
-    <div class="guide-body" id="guideBody">
-      <h4>直接运行</h4>
-      <p>解压后双击 <code>HeyueGalToolbox.exe</code>，已自带 .NET 运行时无需安装；需要系统具备 WebView2 Runtime（Win11 自带，Win10 装过 Edge 的也有）。</p>
-      <h4>首次运行</h4>
-      <p>首次启动会把内置的解压内核、S.S.E. 解密引擎与精简运行时释放到 <code>%APPDATA%\HeyueGal\engine</code>，网页界面释放到 <code>%APPDATA%\HeyueGal\wwwroot</code>，并写入 <code>logs\</code> 运行日志；不需要安装步骤，也不会往系统目录写文件。</p>
-      <h4>主要功能</h4>
-      <ul>
-        <li><b>任务</b>：拖入文件自动按文件头识别并逐层解包（图种、ZIP/GZIP/TAR/LZ4、RAR/RAR5/7z 等），支持取消与实时进度</li>
-        <li><b>分析工具</b>：自动分析推理（思维导图）、十六进制分页、文件属性（哈希 / 时间 / 熵）</li>
-        <li><b>密码破解</b>：字典 / 掩码 / 暴力 / 规则 / 续跑，支持 ZipCrypto、WinZip AES、RAR 字典，RAR5 哈希内置提取</li>
-        <li>站点导航、内置 Wiki、运行库检测、三套主题 + 自定义背景</li>
-        <li>5:3 窗口锁定、GitHub 更新检测（Cintser/HeyueGal.Toolbox）</li>
-        <li>关于弹层内可加入交流群</li>
-      </ul>
-      <h4>卸载</h4>
-      <p>运行目录内 <code>卸载工具.exe</code>：先核对 <code>appfiles.txt</code> 清单，若发现不属于本工具的文件会禁止自动删除并提示手动删除整个文件夹；可单独清理注册表与 <code>%APPDATA%\HeyueGal</code>。</p>
-      <h4>命令行</h4>
-      <pre class="guide-cmd">HeyueGalToolbox.exe --cli &lt;文件或目录&gt; &lt;输出目录&gt; &lt;结果txt&gt;
-HeyueGalToolbox.exe --recover &lt;文件&gt; &lt;结果txt&gt; [dict|mask 掩码|brute 字符集 最小 最大]
-HeyueGalToolbox.exe --rarhash &lt;rar&gt; &lt;输出txt&gt;</pre>
-    </div>
-    <div class="pw-row">
-      <button class="btn primary" id="guideClose" style="margin-left:auto">知道了</button>
+    <div id="annMeta"></div>
+    <div id="annBody"></div>
+    <div class="ann-actions">
+      <span id="annHint"></span>
+      <label class="ann-opt" id="annOpt" hidden><input type="checkbox" id="annNever">下次不再展示</label>
+      <button class="btn primary" id="annClose">知道了</button>
     </div>
   </div>
 </div>
@@ -1383,11 +1550,11 @@ HeyueGalToolbox.exe --rarhash &lt;rar&gt; &lt;输出txt&gt;</pre>
 <div class="mask" id="cropMask">
   <div class="crop-sheet" role="dialog" aria-modal="true" aria-label="裁切背景图片">
     <h3>裁切背景图片</h3>
-    <div class="msub">拖动移动 · 滑块缩放 · 裁切比例为 5:3，与窗口一致</div>
+    <div class="msub">拖动图片调整位置 · Ctrl + 滚轮或滑块缩放 · 比例 5:3</div>
     <div class="crop-frame" id="cropFrame"><img id="cropImg" alt=""></div>
     <div class="crop-ctl">
-      <span>缩放</span>
-      <input type="range" id="cropZoom" min="1" max="3" step="0.01" value="1">
+      <span id="cropPercent" style="min-width:72px;font-variant-numeric:tabular-nums">缩放 100%</span>
+      <input type="range" id="cropZoom" min="1" max="3" step="0.01" value="1" aria-label="背景缩放">
       <button class="btn sm ghost" id="cropReset">重置</button>
     </div>
     <div class="crop-btns">

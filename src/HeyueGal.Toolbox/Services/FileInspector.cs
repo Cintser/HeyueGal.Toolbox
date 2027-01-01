@@ -79,82 +79,11 @@ public static class AppAssets
         {
             var exe = Environment.ProcessPath;
             var ticks = !string.IsNullOrEmpty(exe) && File.Exists(exe) ? File.GetLastWriteTimeUtc(exe).Ticks : 0;
-            if (ticks == 0)
-            {
-                var loc = asm.Location;
-                if (!string.IsNullOrEmpty(loc) && File.Exists(loc)) ticks = File.GetLastWriteTimeUtc(loc).Ticks;
-            }
-            return (asm.GetName().Version?.ToString() ?? "0") + "-" + ticks;
+            return asm.ManifestModule.ModuleVersionId.ToString("N") + "-" + ticks;
         }
         catch
         {
             return (asm.GetName().Version?.ToString() ?? "0") + "-1";
-        }
-    }
-
-    private static int _packState;
-
-    private static bool TryInstallFromPack()
-    {
-        if (_packState == 1) return true;
-        if (_packState == 2) return false;
-        var pack = Path.Combine(AppContext.BaseDirectory, "resources.pak");
-        if (!File.Exists(pack))
-        {
-            _packState = 2;
-            return false;
-        }
-        try
-        {
-            var webRoot = Path.Combine(AppPaths.DataDir, "wwwroot");
-            var engRoot = Path.Combine(AppPaths.DataDir, "engine");
-            string token;
-            using (var sha = System.Security.Cryptography.SHA256.Create())
-            using (var fs = File.OpenRead(pack))
-            {
-                token = "pack-" + Convert.ToHexString(sha.ComputeHash(fs));
-            }
-            var webStamp = Path.Combine(webRoot, ".stamp");
-            var engStamp = Path.Combine(engRoot, ".stamp");
-            var installed = File.Exists(webStamp) && File.ReadAllText(webStamp) == token
-                            && File.Exists(engStamp) && File.ReadAllText(engStamp) == token
-                            && File.Exists(Path.Combine(webRoot, "index.html"))
-                            && File.Exists(Path.Combine(engRoot, "7zip", "7z.exe"));
-            if (!installed)
-            {
-                foreach (var dir in new[] { webRoot, engRoot })
-                {
-                    try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
-                }
-                Directory.CreateDirectory(webRoot);
-                Directory.CreateDirectory(engRoot);
-                using var zip = System.IO.Compression.ZipFile.OpenRead(pack);
-                foreach (var entry in zip.Entries)
-                {
-                    if (string.IsNullOrEmpty(entry.Name)) continue;
-                    var name = entry.FullName.Replace('\\', '/');
-                    string dest;
-                    if (name.StartsWith("wwwroot/", StringComparison.Ordinal))
-                        dest = Path.Combine(webRoot, name.Substring(8).Replace('/', Path.DirectorySeparatorChar));
-                    else if (name.StartsWith("tools/", StringComparison.Ordinal))
-                        dest = Path.Combine(engRoot, name.Substring(6).Replace('/', Path.DirectorySeparatorChar));
-                    else continue;
-                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                    entry.ExtractToFile(dest, true);
-                }
-                File.WriteAllText(webStamp, token);
-                File.WriteAllText(engStamp, token);
-            }
-            try { File.Delete(pack); } catch { }
-            _packState = 1;
-            Logger.Write("resource pack installed to AppData and removed");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Logger.Write("pack install failed: " + ex.Message);
-            _packState = 2;
-            return false;
         }
     }
 
@@ -164,20 +93,11 @@ public static class AppAssets
         var stamp = CurrentStamp(asm);
         var stampFile = Path.Combine(root, ".stamp");
         var names = asm.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal)).ToList();
-        if (names.Count == 0)
+        if (names.Count == 0) throw new InvalidDataException("发行包缺少内嵌资源 " + prefix);
+        bool Complete() => names.All(n => File.Exists(Path.Combine(root, n.Substring(prefix.Length))));
+        if (Directory.Exists(root) && File.Exists(stampFile) && File.ReadAllText(stampFile) == stamp && Complete())
         {
             return root;
-        }
-        if (Directory.Exists(root) && File.Exists(stampFile) && File.ReadAllText(stampFile) == stamp)
-        {
-            return root;
-        }
-        try
-        {
-            if (Directory.Exists(root)) Directory.Delete(root, true);
-        }
-        catch
-        {
         }
         Directory.CreateDirectory(root);
         foreach (var name in names)
@@ -186,59 +106,32 @@ public static class AppAssets
             var dest = Path.Combine(root, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             using var input = asm.GetManifestResourceStream(name);
-            if (input == null) continue;
-            using var output = File.Create(dest);
-            input.CopyTo(output);
+            if (input == null) throw new InvalidDataException("缺少内嵌资源 " + name);
+            var tmp = dest + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var output = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write)) input.CopyTo(output);
+                File.Move(tmp, dest, true);
+            }
+            finally { File.Delete(tmp); }
         }
         File.WriteAllText(stampFile, stamp);
         return root;
     }
 
-    public static void CleanupLegacyLoose()
-    {
-        try
-        {
-            var baseDir = AppContext.BaseDirectory;
-            foreach (var name in new[] { "wwwroot", "tools" })
-            {
-                var dir = Path.Combine(baseDir, name);
-                if (Directory.Exists(dir)) Directory.Delete(dir, true);
-            }
-        }
-        catch
-        {
-        }
-    }
-
-    public static void CleanupTemp()
-    {
-        try
-        {
-            foreach (var f in Directory.GetFiles(Path.GetTempPath(), "heyue_*"))
-            {
-                try
-                {
-                    if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddHours(-1)) File.Delete(f);
-                }
-                catch
-                {
-                }
-            }
-        }
-        catch
-        {
-        }
-    }
-
     public static string ExtractWebRoot()
     {
-        if (TryInstallFromPack()) return Path.Combine(AppPaths.DataDir, "wwwroot");
+#if DEBUG && HY_LOCAL_MODULES
+        // 本地增量更新可能只换程序集；不复用旧窗口仍在使用的页面缓存。
+        var buildId = typeof(AppAssets).Module.ModuleVersionId.ToString("N");
+        return ExtractResources("wwwroot/", Path.Combine(AppPaths.DataDir, "web-builds", buildId));
+#else
         return ExtractResources("wwwroot/", Path.Combine(AppPaths.DataDir, "wwwroot"));
+#endif
     }
 
     public static string EnsureEngines()
     {
-        if (TryInstallFromPack()) return Path.Combine(AppPaths.DataDir, "engine");
         return ExtractResources("tools/", Path.Combine(AppPaths.DataDir, "engine"));
     }
 }

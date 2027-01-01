@@ -37,7 +37,11 @@ public static class ModuleSupervisor
         public Action<string, object> Emit;
         public Timer Heartbeat;
         public int HealthFails;
-        public int RestartIndex;
+        public string HostVersion;
+        public ModuleStateRecord Record;
+        public volatile ModulePageSource Page;
+        public volatile bool Ready;
+        public int Checking;
         public volatile bool Stopping;
         public DateTime StartedAt;
     }
@@ -45,7 +49,36 @@ public static class ModuleSupervisor
     private static readonly ConcurrentDictionary<string, Proc> Running = new(StringComparer.Ordinal);
     private static readonly JsonSerializerOptions Opt = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
-    public static bool IsRunning(string id) => Running.ContainsKey(id);
+    private static volatile bool Closing;
+
+    public static bool IsRunning(string id) => Running.TryGetValue(id, out var p) && p.Ready && !p.Stopping;
+
+    internal static ModulePageSource Page(string id)
+    {
+        if (Closing || string.IsNullOrEmpty(id) || !Running.TryGetValue(id, out var p) || !p.Ready || p.Stopping) return null;
+        var page = p.Page;
+        return p.Ready && !p.Stopping ? page : null;
+    }
+
+    private static bool Healthy(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+        using var doc = JsonDocument.Parse(text);
+        var root = doc.RootElement;
+        return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String && status.ValueEquals("ok");
+    }
+
+    private static string Handshake(Proc p, int apiVersion)
+    {
+        var hello = Send(p, "hello", new { moduleId = p.Id, apiVersion, hostVersion = p.HostVersion }, HelloTimeoutMs);
+        if (hello == null) return "module_start_failed";
+        using var doc = JsonDocument.Parse(hello);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("moduleId", out var mid) || mid.ValueKind != JsonValueKind.String || !mid.ValueEquals(p.Id)
+            || !root.TryGetProperty("apiVersion", out var ver) || ver.ValueKind != JsonValueKind.Number || !ver.TryGetInt32(out int v) || v != apiVersion) return "module_init_failed";
+        if (!Healthy(Send(p, "health", new { }, HealthTimeoutMs))) return "module_health_failed";
+        return p.P.HasExited || p.Stopping || Closing ? "module_start_failed" : "";
+    }
 
     public static int Pid(string id)
     {
@@ -73,31 +106,38 @@ public static class ModuleSupervisor
     {
         try
         {
-            if (Running.ContainsKey(id)) return "";
+            if (Closing || rec == null || id != rec.Id || !ModuleInstaller.IsValidModuleId(id)) return "module_start_failed";
+            if (Running.ContainsKey(id)) return IsRunning(id) ? "" : "module_busy";
             var moduleDir = Path.Combine(modulesDir, id);
-            var manifestPath = Path.Combine(moduleDir, "manifest.json");
-            if (!File.Exists(manifestPath)) return "module_start_failed";
-            var m = ModuleManifestParser.Parse(File.ReadAllText(manifestPath), out var pe);
-            if (m == null) return string.IsNullOrEmpty(pe) ? "module_start_failed" : pe;
-            if (m.Runtime != "process") return "module_start_failed";
-            var entryRel = m.Entry;
-            var perr = ModulePathSafety.ValidatePath(entryRel) ?? ModulePathSafety.ValidateUnderRoot(moduleDir, entryRel);
-            if (perr != null) return "path_invalid";
-            var entryFull = Path.Combine(moduleDir, entryRel.Replace('/', Path.DirectorySeparatorChar));
-            if (!File.Exists(entryFull)) return "module_start_failed";
-
-            var p = Spawn(id, moduleDir, entryFull, m.Args ?? new List<string>(), Path.Combine(dataRoot, id), emit);
-            if (p == null) return "module_start_failed";
-
-            var hello = Send(p, "hello", new Dictionary<string, object> { ["moduleId"] = id, ["apiVersion"] = m.ApiVersion, ["hostVersion"] = hostVersion }, HelloTimeoutMs);
-            if (hello == null) { Kill(p); return "module_start_failed"; }
-            var health = Send(p, "health", new Dictionary<string, object>(), HealthTimeoutMs);
-            if (health == null) { Kill(p); return "module_start_failed"; }
-
-            p.StartedAt = DateTime.UtcNow;
-            Running[id] = p;
-            p.Heartbeat = new Timer(_ => HeartbeatTick(id), null, HeartbeatIntervalMs, HeartbeatIntervalMs);
-            return "";
+            var verification = ModuleInstaller.VerifyInstalled(rec, modulesDir, hostVersion, out var m);
+            if (verification != "") return verification;
+            if (ModulePathSafety.ValidateUnderRoot(moduleDir, m.Entry) != null) return "path_invalid";
+            var entryFull = Path.Combine(moduleDir, m.Entry.Replace('/', Path.DirectorySeparatorChar));
+            var p = new Proc { Id = id, Record = rec, HostVersion = hostVersion };
+            lock (p)
+            {
+                if (!Running.TryAdd(id, p)) return "module_busy";
+                try
+                {
+                    if (Closing || Spawn(id, moduleDir, entryFull, m.Args, Path.Combine(dataRoot, id), emit, p) == null) return "module_start_failed";
+                    var error = Handshake(p, m.ApiVersion);
+                    if (error != "") return error;
+                    if (!string.IsNullOrEmpty(rec.Signature)) p.Page = ModulePageSource.Create(m, moduleDir);
+                    p.StartedAt = DateTime.UtcNow;
+                    p.Heartbeat = new Timer(_ => HeartbeatTick(p), null, HeartbeatIntervalMs, HeartbeatIntervalMs);
+                    p.Ready = true;
+                    return "";
+                }
+                finally
+                {
+                    if (!p.Ready)
+                    {
+                        p.Stopping = true;
+                        Kill(p);
+                        Running.TryRemove(new KeyValuePair<string, Proc>(id, p));
+                    }
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -141,7 +181,13 @@ public static class ModuleSupervisor
             proc.Pending.Clear();
             p.OutputDataReceived += (s, e) => { if (e.Data != null) OnLine(proc, e.Data); };
             p.ErrorDataReceived += (s, e) => { if (e.Data != null) Logger.Write("module " + id + " stderr: " + e.Data); };
-            p.Exited += (s, e) => OnExited(proc);
+            p.Exited += (s, e) =>
+            {
+                if (proc.P != p) return;
+                foreach (var item in proc.Pending)
+                    if (proc.Pending.TryRemove(item.Key, out var pending)) pending.TrySetResult(null);
+                if (!proc.Stopping) Task.Run(() => OnExited(proc, p));
+            };
             if (!p.Start()) return null;
             proc.In = p.StandardInput;
             proc.In.AutoFlush = true;
@@ -186,7 +232,15 @@ public static class ModuleSupervisor
         }
     }
 
-    private static string Send(Proc proc, string method, object paramObj, int timeoutMs)
+    internal static string CallPage(ModulePageSource page, string method, object parameters)
+    {
+        if (!Running.TryGetValue(page.Id, out var proc) || !page.Current) return null;
+        int timeout = method is "patch.importFile" or "patch.importFolder" or "patch.verify" or "patch.restore"
+            or "save.importFile" or "save.importFolder" or "save.backup" or "save.verify" or "save.restore" ? 600000 : 30000;
+        return Send(proc, method, parameters, timeout, page);
+    }
+
+    private static string Send(Proc proc, string method, object paramObj, int timeoutMs, ModulePageSource page = null)
     {
         if (proc == null || proc.P == null) return null;
         int id;
@@ -198,7 +252,13 @@ public static class ModuleSupervisor
         {
             lock (proc.Wlock)
             {
-                proc.In.WriteLine(JsonSerializer.Serialize(msg, Opt));
+                var writer = proc.In;
+                if (page != null && (!page.Current || !ReferenceEquals(page, proc.Page)))
+                {
+                    proc.Pending.TryRemove(id, out _);
+                    return null;
+                }
+                writer.WriteLine(JsonSerializer.Serialize(msg, Opt));
             }
         }
         catch
@@ -213,36 +273,48 @@ public static class ModuleSupervisor
             return null;
         }
         var res = tcs.Task.Result;
-        if (res != null && res.StartsWith("{\"__error\"", StringComparison.Ordinal)) return null;
+        if (page == null && res != null && res.StartsWith("{\"__error\"", StringComparison.Ordinal)) return null;
         return res;
     }
 
     public static string Call(string id, string method, Dictionary<string, object> parameters, int timeoutMs = 5000)
     {
-        if (!Running.TryGetValue(id, out var proc)) return null;
+        // Official business actions must pass the current page's grants, picker and session checks.
+        if (id is "gamecenter" or "translation") return null;
+        if (!Running.TryGetValue(id, out var proc) || !proc.Ready || proc.Stopping) return null;
         return Send(proc, method, parameters ?? new Dictionary<string, object>(), timeoutMs);
     }
 
-    private static void HeartbeatTick(string id)
+    private static void HeartbeatTick(Proc proc)
     {
-        if (!Running.TryGetValue(id, out var proc) || proc.Stopping) return;
-        var r = Send(proc, "health", new Dictionary<string, object>(), HealthTimeoutMs);
-        if (r != null) { proc.HealthFails = 0; return; }
-        proc.HealthFails++;
-        if (proc.HealthFails >= 3 && proc.P != null)
+        if (proc.Stopping || !proc.Ready || Interlocked.Exchange(ref proc.Checking, 1) != 0) return;
+        try
         {
-            Logger.Write("module " + id + " heartbeat timeout, killing");
-            try { if (!proc.P.HasExited) proc.P.Kill(true); } catch { }
+            var process = proc.P;
+            var ok = Healthy(Send(proc, "health", new { }, HealthTimeoutMs));
+            if (proc.P != process || proc.Stopping || !proc.Ready) return;
+            if (ok) { proc.HealthFails = 0; return; }
+            if (++proc.HealthFails < 3) return;
+            Logger.Write("module " + proc.Id + " heartbeat failed");
+            if (!process.HasExited) process.Kill(true);
         }
+        catch (Exception ex) { Logger.Write("module heartbeat: " + ex.Message); }
+        finally { Volatile.Write(ref proc.Checking, 0); }
     }
 
-    private static void OnExited(Proc proc)
+    private static void OnExited(Proc proc, Process exited)
     {
-        if (proc.Stopping)
+        lock (proc)
         {
-            proc.Emit?.Invoke(proc.Id, new Dictionary<string, object> { ["id"] = proc.Id, ["state"] = "disabled" });
-            return;
+            if (Closing || proc.Stopping || !proc.Ready || proc.P != exited) return;
+            proc.Ready = false;
         }
+        ScheduleRestart(proc);
+    }
+
+    private static void ScheduleRestart(Proc proc)
+    {
+        if (Closing || proc.Stopping) return;
         var now = Environment.TickCount64;
         lock (proc.CrashTicks)
         {
@@ -254,38 +326,48 @@ public static class ModuleSupervisor
         lock (proc.CrashTicks) { crashes = proc.CrashTicks.Count; }
         if (crashes > MaxCrashesInWindow)
         {
-            Running.TryRemove(proc.Id, out _);
+            if (!Running.TryRemove(new KeyValuePair<string, Proc>(proc.Id, proc))) return;
             try { proc.Heartbeat?.Dispose(); } catch { }
             Logger.Write("module " + proc.Id + " crashed " + crashes + " times, giving up");
             try
             {
-                var state = ModuleHost.LoadState();
-                var rec = state.Modules.FirstOrDefault(x => x.Id == proc.Id);
-                if (rec != null)
+                using var operation = ModuleHost.TryBeginOperation(proc.Id);
+                var rec = operation == null ? null : ModuleHost.LoadState().Modules.FirstOrDefault(x => x.Id == proc.Id);
+                if (rec?.State == "enabled")
                 {
                     rec.State = "installed";
                     rec.Error = "module_crashed";
-                    ModuleHost.SaveState(state);
+                    ModuleHost.CommitRecord(rec);
                 }
             }
             catch { }
             proc.Emit?.Invoke(proc.Id, new Dictionary<string, object> { ["id"] = proc.Id, ["state"] = "installed", ["runtimeState"] = "error", ["error"] = "module_crashed" });
             return;
         }
-        var delay = BackoffMs[Math.Min(proc.RestartIndex, BackoffMs.Length - 1)];
-        proc.RestartIndex++;
+        var delay = BackoffMs[Math.Min(crashes - 1, BackoffMs.Length - 1)];
         Task.Run(async () =>
         {
             await Task.Delay(delay);
-            if (proc.Stopping) return;
-            if (proc.Stopping) return;
-            var restart = Spawn(proc.Id, proc.ModuleDir, proc.EntryFile, proc.Args, proc.DataDir, proc.Emit, proc);
-            if (restart == null) return;
-            if (proc.Stopping) { Kill(proc); return; }
-            var hello = Send(proc, "hello", new Dictionary<string, object> { ["moduleId"] = proc.Id, ["apiVersion"] = 1 }, HelloTimeoutMs);
-            if (hello == null) { Kill(proc); return; }
-            Running[proc.Id] = proc;
-            proc.Emit?.Invoke(proc.Id, new Dictionary<string, object> { ["id"] = proc.Id, ["state"] = "enabled", ["runtimeState"] = "running" });
+            lock (proc)
+            {
+                if (Closing || proc.Stopping || !Running.TryGetValue(proc.Id, out var active) || active != proc) return;
+                try
+                {
+                    var error = ModuleInstaller.VerifyInstalled(proc.Record, Path.GetDirectoryName(proc.ModuleDir), proc.HostVersion, out var manifest);
+                    if (error == "" && Spawn(proc.Id, proc.ModuleDir, proc.EntryFile, proc.Args, proc.DataDir, proc.Emit, proc) != null
+                        && Handshake(proc, manifest.ApiVersion) == "")
+                    {
+                        proc.Page = ModulePageSource.Create(manifest, proc.ModuleDir);
+                        proc.HealthFails = 0;
+                        proc.Ready = true;
+                        proc.Emit?.Invoke(proc.Id, new Dictionary<string, object> { ["id"] = proc.Id, ["state"] = "enabled", ["runtimeState"] = "running" });
+                        return;
+                    }
+                }
+                catch (Exception ex) { Logger.Write("module restart " + proc.Id + ": " + ex.Message); }
+                Kill(proc);
+            }
+            ScheduleRestart(proc);
         });
     }
 
@@ -297,27 +379,51 @@ public static class ModuleSupervisor
 
     public static void Disable(string id)
     {
-        if (!Running.TryRemove(id, out var proc)) return;
-        proc.Stopping = true;
-        try { proc.Heartbeat?.Dispose(); } catch { }
-        try
+        if (!Running.TryGetValue(id, out var proc)) return;
+        lock (proc)
         {
-            if (proc.P != null && !proc.P.HasExited)
+            proc.Stopping = true;
+            proc.Heartbeat?.Dispose();
+            try
             {
-                Send(proc, "shutdown", new Dictionary<string, object>(), 2000);
-                if (!proc.P.WaitForExit(2000)) proc.P.Kill(true);
+                if (proc.P != null && !proc.P.HasExited)
+                {
+                    Send(proc, "shutdown", new Dictionary<string, object>(), 2000);
+                    if (!proc.P.WaitForExit(2000))
+                    {
+                        proc.P.Kill(true);
+                        if (!proc.P.WaitForExit(2000)) throw new IOException("模块仍在运行，已取消操作。");
+                    }
+                }
             }
+            catch (Exception ex) when (proc.P != null && !proc.P.HasExited)
+            {
+                Logger.Write("module stop " + id + ": " + ex.Message);
+                throw new IOException("未能停止模块，已取消操作。", ex);
+            }
+            catch (InvalidOperationException) when (proc.P == null || proc.P.HasExited) { }
+            Running.TryRemove(new KeyValuePair<string, Proc>(id, proc));
         }
-        catch { }
     }
 
     public static void ShutdownAll()
     {
-        foreach (var id in Running.Keys.ToList()) Disable(id);
+        Closing = true;
+        foreach (var id in Running.Keys.ToList())
+        {
+            try { Disable(id); }
+            catch (Exception ex) { Logger.Write("module shutdown " + id + ": " + ex.Message); }
+        }
     }
 
     private static void Kill(Proc proc)
     {
-        try { if (proc.P != null && !proc.P.HasExited) proc.P.Kill(true); } catch { }
+        try
+        {
+            if (proc.P == null || proc.P.HasExited) return;
+            proc.P.Kill(true);
+            proc.P.WaitForExit(2000);
+        }
+        catch (Exception ex) { Logger.Write("module stop " + proc.Id + ": " + ex.Message); }
     }
 }

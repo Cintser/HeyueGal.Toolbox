@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Services>../../src/HeyueGal.Toolbox/Services</Services>
+    <RestoreSources>$(MSBuildThisFileDirectory)</RestoreSources>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Services)/ModuleHost.cs;$(Services)/ModuleSignature.cs;$(Services)/ModuleManifest.cs;$(Services)/ModulePathSafety.cs;$(Services)/ModuleInstaller.cs;$(Services)/ModuleSupervisor.cs;$(Services)/ModulePageSource.cs" />
+    <ProjectReference Include="../ModuleFixture/ModuleFixture.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <Target Name="CopyFixture" AfterTargets="Build">
+    <ItemGroup>
+      <Fixture Include="../ModuleFixture/bin/$(Configuration)/net8.0/HelloModule.*" Exclude="../ModuleFixture/bin/$(Configuration)/net8.0/*.pdb" />
+    </ItemGroup>
+    <Copy SourceFiles="@(Fixture)" DestinationFolder="$(TargetDir)fixture" />
+  </Target>
+</Project>

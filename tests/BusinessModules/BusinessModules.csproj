@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Version>1.1.0</Version>
+    <DefineConstants>$(DefineConstants);BUSINESS_MODULE_TEST</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Services>../../src/HeyueGal.Toolbox/Services</Services>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="../../src/HeyueGal.Toolbox/wwwroot/assets/biglogo.png" Link="main/assets/biglogo.png" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
+    <Compile Include="$(Services)/BackgroundImageLoader.cs;$(Services)/RuntimeService.cs;$(Services)/AppSettings.cs" />
+    <Compile Include="$(Services)/ModuleHost.cs;$(Services)/ModuleSignature.cs;$(Services)/ModuleManifest.cs;$(Services)/ModulePathSafety.cs;$(Services)/ModuleInstaller.cs;$(Services)/ModuleSupervisor.cs;$(Services)/ModulePageSource.cs;$(Services)/ModulePageView.cs" />
+    <Content Include="../../src/HeyueGal.Toolbox/wwwroot/index.html;../../src/HeyueGal.Toolbox/wwwroot/app.js" Link="main/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="../../src/HeyueGal.Toolbox/OfficialViews.props" />
+</Project>

@@ -16,6 +16,14 @@ namespace HeyueGal.Toolbox;
 public partial class MainWindow : Window
 {
     private int _clientProtocol = 1;
+    private readonly NoticeClock _noticeClock = new(DateTime.Now);
+    private readonly System.Windows.Threading.DispatcherTimer _noticeTimer = new();
+    private void CheckNoticeDate(object sender, EventArgs args)
+    {
+        var now = DateTime.Now;
+        _noticeTimer.Interval = NoticeClock.Delay(now);
+        if (_ready && _noticeClock.Due(now)) PostEvent("announcement.refresh",new {});
+    }
 
     private readonly JsonSerializerOptions _json = new()
     {
@@ -24,19 +32,24 @@ public partial class MainWindow : Window
     };
 
     private AppSettings _settings;
+    private PortableUpdates _updates;
+    private SavedPasswords _savedPasswords;
+    private readonly SemaphoreSlim _settingsGate = new(1, 1);
+    private bool _choosingBackground;
     private EngineLocator _engines;
     private WikiState _wiki;
-    private ExtractionRunner _runner;
+    private readonly TaskSessions _sessions = new();
     private bool _ready;
+    private Task _moduleRestore;
+    private ModulePageView _modulePage;
+    private const string MainPage = "https://app.local/index.html";
     private bool _adjusting;
     private double _lastW;
     private double _lastH;
-    private TaskCompletionSource<string> _pendingPassword;
     private TaskCompletionSource<bool> _pendingAnalyzeAnswer;
     private CancellationTokenSource _analyzeCts;
-    private string _lastTaskPath = "";
+    private AnalysisLog _analysisLog;
     private CancellationTokenSource _recoverCts;
-    private readonly Dictionary<string, CancellationTokenSource> _taskCts = new();
     private bool _useWindowRegion;
     private readonly List<IntPtr> _dropHwnds = new();
     private IOleDropTarget _dropTarget;
@@ -338,21 +351,41 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _noticeTimer.Interval = NoticeClock.Delay(DateTime.Now);
+        _noticeTimer.Tick += CheckNoticeDate;
+        Activated += CheckNoticeDate;
+        _noticeTimer.Start();
     }
+
+#if (DEBUG && HY_LOCAL_MODULES) || HY_PORTABLE
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(POINTL point);
+    [DllImport("user32.dll")]
+    private static extern bool IsChild(IntPtr parent, IntPtr child);
+    private static bool NativeHit(Microsoft.Web.WebView2.Wpf.WebView2 view, double x, double y)
+    {
+        var screen = view.PointToScreen(new Point(x, y));
+        var hit = WindowFromPoint(new POINTL { x = (int)Math.Round(screen.X), y = (int)Math.Round(screen.Y) });
+        return hit != IntPtr.Zero && IsChild(view.Handle, hit);
+    }
+#endif
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         _settings = SettingsStore.Load();
-        _engines = new EngineLocator();
-        _runner = new ExtractionRunner(_engines);
-        _wiki = WikiService.Load();
+        _savedPasswords=new SavedPasswords(AppPaths.DataDir);
+        _updates = new PortableUpdates(AppPaths.DataDir,AppInfo.Version);
+
         _lastW = Width;
         _lastH = Height;
 
         try
         {
+            var assets = Task.Run(() => (wiki: WikiService.Load(), engines: new EngineLocator()));
             var env = await CoreWebView2Environment.CreateAsync(null, AppPaths.WebViewDataDir);
             await Web.EnsureCoreWebView2Async(env);
+            (_wiki, _engines) = await assets;
+            if (!IsLoaded) return;
             var core = Web.CoreWebView2;
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
@@ -362,9 +395,16 @@ public partial class MainWindow : Window
             Web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 17, 21, 29);
             Web.AllowExternalDrop = false;
             Web.AllowDrop = true;
-            AppAssets.CleanupLegacyLoose();
             Logger.Write("webview init, wwwroot=" + AppPaths.WebRoot);
+#if (DEBUG && HY_LOCAL_MODULES) || HY_PORTABLE
+#if HY_PORTABLE
+            Title += " · 便携版";
+#else
+            Title += " · 本地开发";
+#endif
+#else
             StartRatingsBackgroundRefresh();
+#endif
             core.WebMessageReceived += OnWebMessage;
             core.NewWindowRequested += (s2, e2) =>
             {
@@ -377,7 +417,11 @@ public partial class MainWindow : Window
                 try
                 {
                     var uri = e2.Uri ?? "";
-                    if (uri.StartsWith("https://app.local/", StringComparison.OrdinalIgnoreCase)) return;
+                    if (uri == MainPage)
+                    {
+                        _modulePage?.Close();
+                        return;
+                    }
                     e2.Cancel = true;
                     Logger.Write("blocked in-app navigation: " + uri);
                     OpenExternalUrl(uri);
@@ -391,11 +435,6 @@ public partial class MainWindow : Window
                 _ready = true;
                 ApplyAspectLock(_settings.AspectLocked, false);
                 InstallDropTarget();
-                if (_settings.AutoCheckUpdate)
-                {
-                    await Task.Delay(1200);
-                    await UpdateCheckAsync(true);
-                }
                 var shot = Environment.GetEnvironmentVariable("HEYUE_SHOT");
                 if (!string.IsNullOrEmpty(shot))
                 {
@@ -408,7 +447,12 @@ public partial class MainWindow : Window
                     {
                         try
                         {
-                            await core.ExecuteScriptAsync("go('" + shotPage + "')");
+#if (DEBUG && HY_LOCAL_MODULES) || HY_PORTABLE
+                            if (shotPage is "mod-gamecenter" or "mod-translation")
+                                await core.ExecuteScriptAsync("document.querySelector('.rail [data-page=" + shotPage + "]').click()");
+                            else
+#endif
+                            await core.ExecuteScriptAsync("go(" + JsonSerializer.Serialize(shotPage) + ")");
                             var pageWait = 900;
                             int.TryParse(Environment.GetEnvironmentVariable("HEYUE_SHOT_PAGEWAIT"), out pageWait);
                             if (pageWait <= 0) pageWait = 900;
@@ -420,6 +464,17 @@ public partial class MainWindow : Window
                     }
                     try
                     {
+#if (DEBUG && HY_LOCAL_MODULES) || HY_PORTABLE
+                        Logger.Write("desktop smoke " + await core.ExecuteScriptAsync("[currentPage,root.dataset.theme,customImg.naturalWidth,customImg.naturalHeight,lookBg.value,lookCard.value,lookBlur.value,document.querySelector('#runtimeBox .env-row')?.textContent]"));
+                        if (shotPage is "mod-gamecenter" or "mod-translation")
+                        {
+                            string nav = await core.ExecuteScriptAsync("[...document.querySelectorAll('.rail .nav')].map(b=>{const r=b.getBoundingClientRect();return [b.dataset.page,b.classList.contains('active'),r.top>=0&&r.bottom<=innerHeight&&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))]})");
+                            var coords = JsonSerializer.Deserialize<double[]>(await core.ExecuteScriptAsync("(()=>{const s=document.querySelector('.page.active').shadowRoot,b=s.querySelector('header button'),r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return b.contains(s.elementFromPoint(x,y))?[x,y]:[]})()"));
+                            bool onTop = Surface.Children.Count == 1 && coords.Length == 2 && NativeHit(Web,coords[0]*Web.ZoomFactor,coords[1]*Web.ZoomFactor) && NativeHit(Web,35,180);
+                            string content = await core.ExecuteScriptAsync("(()=>{const s=document.querySelector('.page.active').shadowRoot;return [s.querySelector('h1').innerText,s.querySelector('header button').innerText,getComputedStyle(s.querySelector('#intro,#rows')).backdropFilter]})()");
+                            Logger.Write("module smoke singleSurface=" + onTop + " " + nav + " " + content);
+                        }
+#endif
                         using var fs = File.Create(shot);
                         await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs);
                     }
@@ -429,7 +484,8 @@ public partial class MainWindow : Window
                     Close();
                 }
             };
-            core.Navigate("https://app.local/index.html");
+            _modulePage = new ModulePageView(Surface, Web, AppInfo.Version, id => PostEvent("module.page.failed", new { id }));
+            core.Navigate(MainPage);
         }
         catch (Exception ex)
         {
@@ -437,18 +493,40 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool _waitingForSettings;
+    protected override async void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (e.Cancel || _settingsGate.CurrentCount != 0) return;
+        e.Cancel = true;
+        if (_waitingForSettings) return;
+        _waitingForSettings = true;
+        try
+        {
+            // Let queued settings writes reach disk before WPF shuts down.
+            await _settingsGate.WaitAsync();
+            _settingsGate.Release();
+            await System.Windows.Threading.Dispatcher.Yield();
+        }
+        finally { _waitingForSettings = false; }
+        if (IsLoaded) Close();
+    }
+
     private void OnClosed(object sender, EventArgs e)
     {
+        _noticeTimer.Stop();
+        Activated -= CheckNoticeDate;
         try
         {
             _analyzeCts?.Cancel();
-            _pendingPassword?.TrySetResult(null);
+            _sessions.CancelAll();
             _pendingAnalyzeAnswer?.TrySetResult(false);
             foreach (var h in _dropHwnds)
             {
                 try { RevokeDragDrop(h); } catch { }
             }
             try { _ratingsTimer?.Dispose(); } catch { }
+            try { _modulePage?.Close(); } catch { }
             try { ModuleSupervisor.ShutdownAll(); } catch { }
             Web.Dispose();
         }
@@ -568,7 +646,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                Web.CoreWebView2?.PostWebMessageAsJson(json);
+                if (Web.CoreWebView2?.Source == MainPage) Web.CoreWebView2.PostWebMessageAsJson(json);
             }
             catch
             {
@@ -578,6 +656,7 @@ public partial class MainWindow : Window
 
     private void PostEvent(string name, object data)
     {
+        if (name == "moduleState") Dispatcher.InvokeAsync(() => _modulePage?.CheckCurrent());
         if (_clientProtocol == 2)
             Post(new Dictionary<string, object> { ["type"] = "event", ["protocolVersion"] = 2, ["event"] = name, ["data"] = data });
         else
@@ -593,6 +672,7 @@ public partial class MainWindow : Window
         bool isV2 = false;
         try
         {
+            if (!ReferenceEquals(sender, Web.CoreWebView2) || e.Source != MainPage || Web.CoreWebView2.Source != MainPage) return;
             using var doc = JsonDocument.Parse(e.WebMessageAsJson);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return;
@@ -688,12 +768,31 @@ public partial class MainWindow : Window
 
     private static int ClampPercent(JsonElement el) => CoreUtils.ClampPercent(el);
 
+    private ModuleListResult ModuleList()
+    {
+        var list = ModuleHost.List();
+        foreach (var m in list.Modules)
+        {
+            m.WebEntry = "";
+            if (m.State != "enabled") continue;
+            m.RuntimeState = ModuleSupervisor.IsRunning(m.Id) ? "running" : _moduleRestore?.IsCompleted == false ? "starting" : "stopped";
+            if (m.RuntimeState == "running") m.WebEntry = ModuleSupervisor.Page(m.Id)?.Entry ?? "";
+        }
+        return list;
+    }
+
     private async Task<object> DispatchAsync(string action, JsonElement payload)
     {
         switch (action)
         {
             case "init":
             {
+#if (DEBUG && HY_LOCAL_MODULES) || HY_PORTABLE
+                _moduleRestore ??= Task.Run(() => StartBundledModulesAsync(ModuleCtx()));
+                await _moduleRestore;
+#else
+                _moduleRestore ??= Task.Run(() => ModuleInstaller.RestoreEnabled(ModuleCtx()));
+#endif
                 return new
                 {
                     version = AppInfo.Version,
@@ -703,46 +802,59 @@ public partial class MainWindow : Window
                         aspectLocked = _settings.AspectLocked,
                         outputDir = _settings.OutputDir,
                         rememberPassword = _settings.RememberPassword,
-                        autoCheckUpdate = _settings.AutoCheckUpdate,
+                        updateMode = _settings.UpdateMode,
                         autoSyncWiki = _settings.AutoSyncWiki,
                         updateRepo = _settings.UpdateRepo,
                         customBg = _settings.CustomBgData,
+                        bgZoom = _settings.BgZoom,
+                        bgOffsetX = _settings.BgOffsetX,
+                        bgOffsetY = _settings.BgOffsetY,
                         afterAction = _settings.AfterAction,
                         bgBrightness = _settings.BgBrightness,
+                        fontBrightness = _settings.FontBrightness,
                         cardBrightness = _settings.CardBrightness,
                         cardBlur = _settings.CardBlur
                     },
                     wiki = _wiki,
                     runtime = RuntimeService.Scan(),
                     engines = _engines.Describe(),
-                    modules = ModuleHost.List().Modules.Where(m => m.State == "enabled").ToList()
+                    modules = ModuleList().Modules.Where(m => m.RuntimeState == "running").ToList()
                 };
             }
             case "module.list":
-            {
-                return ModuleHost.List();
-            }
+                return await Task.Run(ModuleList);
+            case "module.ui.open":
+                return _modulePage.OpenOfficial(GetString(payload, "id"));
+            case "module.ui.call":
+                return await _modulePage.CallOfficialAsync(payload);
+            case "module.page.open":
+                return await _modulePage.OpenAsync(GetString(payload, "id"), payload);
+            case "module.page.layout":
+                return _modulePage.Layout(payload);
+            case "module.page.close":
+                _modulePage.Close();
+                return true;
             case "module.checkUpdate":
             {
-                return await ModuleInstaller.CheckUpdateAsync(ModuleCtx());
+                return await Task.Run(() => ModuleInstaller.CheckUpdateAsync(ModuleCtx()));
             }
             case "module.install":
             {
-                return await ModuleInstaller.InstallAsync(GetString(payload, "id"), ModuleCtx());
+                return await Task.Run(() => ModuleInstaller.InstallAsync(GetString(payload, "id"), ModuleCtx()));
             }
             case "module.update":
             {
-                return await ModuleInstaller.UpdateAsync(GetString(payload, "id"), ModuleCtx());
+                return await Task.Run(() => ModuleInstaller.UpdateAsync(GetString(payload, "id"), ModuleCtx()));
             }
             case "module.uninstall":
             {
                 bool purge = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("purgeData", out var pd) && pd.ValueKind == JsonValueKind.True;
-                return ModuleInstaller.Uninstall(GetString(payload, "id"), purge, ModuleCtx());
+                return await Task.Run(() => ModuleInstaller.Uninstall(GetString(payload, "id"), purge, ModuleCtx()));
             }
             case "module.setEnabled":
             {
                 bool en = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("enabled", out var enEl) && enEl.ValueKind == JsonValueKind.True;
-                return ModuleInstaller.SetEnabled(GetString(payload, "id"), en, ModuleCtx());
+                return await Task.Run(() => ModuleInstaller.SetEnabled(GetString(payload, "id"), en, ModuleCtx()));
             }
             case "module.call":
             {
@@ -760,7 +872,7 @@ public partial class MainWindow : Window
                             : (object)null;
                     }
                 }
-                var raw = ModuleSupervisor.Call(mid, method, args, 5000);
+                var raw = await Task.Run(() => ModuleSupervisor.Call(mid, method, args, 5000));
                 if (raw == null) return new { ok = false, error = "module_not_running" };
                 try
                 {
@@ -784,31 +896,69 @@ public partial class MainWindow : Window
                 }
                 return true;
             }
+            case "background.pick":
+            {
+                if (_choosingBackground) throw new InvalidOperationException("已有选图窗口打开。");
+                _choosingBackground = true;
+                try
+                {
+                    // Leave the WebView callback before entering the native dialog's message loop.
+                    await System.Windows.Threading.Dispatcher.Yield();
+                    if (!IsLoaded || Web.CoreWebView2?.Source != MainPage) return null;
+                    var picker = new OpenFileDialog { Title = "选择背景图片", Filter = "背景图片|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp;*.tif;*.tiff", Multiselect = false, CheckFileExists = true, AddToRecent = false };
+                    if (picker.ShowDialog(this) != true) return null;
+                    string path = picker.FileName;
+                    return await Task.Run(() => BackgroundImageLoader.Load(path));
+                }
+                finally { _choosingBackground = false; }
+            }
             case "settings.save":
             {
-                if (payload.ValueKind == JsonValueKind.Object)
+                if (payload.ValueKind != JsonValueKind.Object) throw new InvalidDataException("设置格式不正确。");
+                await _settingsGate.WaitAsync();
+                try
                 {
+                    var next = _settings.Copy();
                     foreach (var prop in payload.EnumerateObject())
                     {
                         switch (prop.Name)
                         {
-                            case "theme": _settings.Theme = prop.Value.GetString() ?? "night"; break;
-                            case "aspectLocked": _settings.AspectLocked = prop.Value.GetBoolean(); ApplyAspectLock(_settings.AspectLocked, true); break;
-                            case "outputDir": _settings.OutputDir = prop.Value.GetString() ?? ""; break;
-                            case "rememberPassword": _settings.RememberPassword = prop.Value.GetBoolean(); break;
-                            case "autoCheckUpdate": _settings.AutoCheckUpdate = prop.Value.GetBoolean(); break;
-                            case "autoSyncWiki": _settings.AutoSyncWiki = prop.Value.GetBoolean(); break;
-                            case "updateRepo": _settings.UpdateRepo = prop.Value.GetString() ?? ""; break;
-                            case "customBg": _settings.CustomBgData = prop.Value.GetString() ?? ""; break;
-                            case "bgBrightness": _settings.BgBrightness = ClampPercent(prop.Value); break;
-                            case "cardBrightness": _settings.CardBrightness = ClampPercent(prop.Value); break;
-                            case "cardBlur": _settings.CardBlur = ClampPercent(prop.Value); break;
-                            case "afterAction": _settings.AfterAction = prop.Value.GetString() ?? "仅通知"; break;
+                            case "theme": next.Theme = prop.Value.GetString() ?? "night"; break;
+                            case "aspectLocked": next.AspectLocked = prop.Value.GetBoolean(); break;
+                            case "outputDir": next.OutputDir = prop.Value.GetString() ?? ""; break;
+                            case "rememberPassword": next.RememberPassword = prop.Value.GetBoolean(); break;
+                            case "updateMode":
+                                var mode = prop.Value.GetString();
+                                if(mode is not ("off" or "auto" or "ask")) throw new ArgumentException("无效的更新模式");
+                                next.UpdateMode=mode;
+                                break;
+                            case "autoSyncWiki": next.AutoSyncWiki = prop.Value.GetBoolean(); break;
+                            case "updateRepo": next.UpdateRepo = prop.Value.GetString() ?? ""; break;
+                            case "customBg": next.CustomBgData = prop.Value.GetString() ?? ""; break;
+                            case "bgZoom": next.BgZoom = Math.Clamp(prop.Value.GetDouble(), 1, 3); break;
+                            case "bgOffsetX": next.BgOffsetX = Math.Clamp(prop.Value.GetDouble(), -1, 1); break;
+                            case "bgOffsetY": next.BgOffsetY = Math.Clamp(prop.Value.GetDouble(), -1, 1); break;
+                            case "bgBrightness": next.BgBrightness = ClampPercent(prop.Value); break;
+                            case "fontBrightness": next.FontBrightness = ClampPercent(prop.Value); break;
+                            case "cardBrightness": next.CardBrightness = ClampPercent(prop.Value); break;
+                            case "cardBlur": next.CardBlur = ClampPercent(prop.Value); break;
+                            case "afterAction":
+                                var actionValue = prop.Value.GetString();
+                                if (actionValue is not ("仅通知" or "完成后打开输出目录" or "完成后无动作")) throw new ArgumentException("无效的完成后动作");
+                                next.AfterAction = actionValue;
+                                break;
                         }
                     }
-                    SettingsStore.Save(_settings);
+#if DEBUG && HY_LOCAL_MODULES
+                    next.AutoSyncWiki = false;
+#endif
+                    if (string.IsNullOrEmpty(next.CustomBgData)) { next.BgZoom = 1; next.BgOffsetX = next.BgOffsetY = 0; }
+                    await Task.Run(() => SettingsStore.Save(next));
+                    _settings = next;
+                    if (payload.TryGetProperty("aspectLocked", out _) && IsLoaded) ApplyAspectLock(next.AspectLocked, true);
+                    return true;
                 }
-                return true;
+                finally { _settingsGate.Release(); }
             }
             case "pickFile":
             {
@@ -825,18 +975,55 @@ public partial class MainWindow : Window
                 var path = GetString(payload, "path") ?? "";
                 if (string.IsNullOrEmpty(path) || !File.Exists(path)) throw new Exception("文件不存在");
                 if (string.IsNullOrWhiteSpace(_settings.OutputDir)) return new { ok = false, code = "NO_OUTPUT_DIR" };
-                Directory.CreateDirectory(_settings.OutputDir);
-                var output = _settings.OutputDir;
-                _lastTaskPath = path;
-                var taskId = Guid.NewGuid().ToString("N")[..8];
-                var cts = new CancellationTokenSource();
-                _taskCts[taskId] = cts;
+                var output = DesktopOutput.Create(_settings.OutputDir, path);
+                var runner = new ExtractionRunner(_engines);
+                var (taskId, token) = _sessions.Start();
                 _ = Task.Run(async () =>
                 {
                     try
                     {
                         var snap = new TaskSnapshot();
-                        await _runner.RunAsync(path, output, s0 => { snap = s0; PostEvent("task", s0); }, AskPasswordAsync, cts.Token, taskId);
+                        var pending=new Dictionary<string,string>();
+                        int epoch=_savedPasswords.Epoch;
+                        async Task<string> Ask(string file,string layer)
+                        {
+                            int nodeId=snap.Layers.LastOrDefault()?.NodeId ?? 0;
+                            string key=null;
+                            bool canRemember=_settings.RememberPassword;
+                            bool hasSaved=false;
+                            try
+                            {
+                                key=SavedPasswords.Identity(path,layer,nodeId);
+                                pending.Remove(key);
+                                if(canRemember) hasSaved=_savedPasswords.Find(key)!=null;
+                            }
+                            catch(Exception){canRemember=false;PostEvent("toast","无法读取已保存密码，请手动输入");}
+                            while(true)
+                            {
+                                var reply=await _sessions.AskInputAsync(token,promptId=>PostEvent("askPassword",
+                                    new {file,layer,path,taskId,promptId,nodeId,canRemember,hasSaved}));
+                                if(reply.UseSaved)
+                                {
+                                    if(hasSaved && _settings.RememberPassword && epoch==_savedPasswords.Epoch)
+                                    {
+                                        try { var saved=_savedPasswords.Find(key); if(saved!=null)return saved; }
+                                        catch(Exception){PostEvent("toast","密码记录无法读取，请手动输入");}
+                                    }
+                                    hasSaved=false;
+                                    continue;
+                                }
+                                if(reply.Remember && canRemember && !string.IsNullOrEmpty(reply.Value)) pending[key]=reply.Value;
+                                return reply.Value;
+                            }
+                        }
+                        await runner.RunAsync(path, output, s0 => { snap = s0; PostEvent("task", s0); },
+                            Ask, token, taskId);
+                        if(snap.Status=="done" && _settings.RememberPassword && !token.IsCancellationRequested && pending.Count>0)
+                        {
+                            try { if(_savedPasswords.Save(pending,epoch)) PostEvent("toast","已加密保存本次勾选的密码"); }
+                            catch(Exception){PostEvent("toast","任务已完成，密码未能保存");}
+                        }
+                        pending.Clear();
                         if (snap.Status == "done" && _settings.AfterAction == "完成后打开输出目录" && Directory.Exists(output))
                         {
                             try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{output}\"") { UseShellExecute = true }); } catch { }
@@ -844,7 +1031,7 @@ public partial class MainWindow : Window
                     }
                     finally
                     {
-                        _taskCts.Remove(taskId);
+                        _sessions.Finish(taskId);
                     }
                 });
                 return new { ok = true, taskId };
@@ -852,16 +1039,19 @@ public partial class MainWindow : Window
             case "task.cancel":
             {
                 var id = GetString(payload, "id") ?? "";
-                if (_taskCts.TryGetValue(id, out var cts)) cts.Cancel();
-                _pendingPassword?.TrySetResult(null);
+                _sessions.Cancel(id);
                 Logger.Write("cancel task " + id);
                 return true;
             }
+            case "password.clear":
+                await Task.Run(_savedPasswords.Clear);
+                return true;
             case "password.answer":
             {
                 var v = GetString(payload, "value");
-                _pendingPassword?.TrySetResult(v);
-                return true;
+                return _sessions.Answer(GetString(payload, "promptId"), v,
+                    payload.TryGetProperty("remember",out var remember) && remember.ValueKind==JsonValueKind.True,
+                    payload.TryGetProperty("useSaved",out var use) && use.ValueKind==JsonValueKind.True);
             }
             case "task.open":
             {
@@ -873,7 +1063,7 @@ public partial class MainWindow : Window
             {
                 var path = GetString(payload, "path") ?? "";
                 if (!File.Exists(path)) throw new Exception("文件不存在");
-                _ = RunAnalysisAsync(path, "deep");
+                _ = RunAnalysisAsync(path, "deep", GetString(payload,"run"));
                 return new { ok = true };
             }
             case "open.archpr":
@@ -883,6 +1073,16 @@ public partial class MainWindow : Window
                 if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) throw new Exception("未找到 ARCHPR.exe（可将其放在程序目录，或在设置中配置路径）");
                 Process.Start(new ProcessStartInfo(exe, File.Exists(path) ? $"\"{path}\"" : "") { UseShellExecute = true });
                 return "已启动 ARCHPR";
+            }
+            case "analyze.export":
+            {
+                var log = _analysisLog;
+                if (log == null || log.Run != GetString(payload,"run")) throw new InvalidOperationException("分析结果已更新，请重新选择");
+                var dialog = new SaveFileDialog { Title = "导出分析日志", FileName = log.SuggestedName,
+                    DefaultExt = ".txt", AddExtension = true, Filter = "文本日志 (*.txt)|*.txt", OverwritePrompt = true };
+                if (dialog.ShowDialog(this) != true) return new { canceled = true };
+                await log.SaveAsync(dialog.FileName, File.Exists(dialog.FileName));
+                return new { file = Path.GetFileName(dialog.FileName) };
             }
             case "analyze.cancel":
             {
@@ -916,13 +1116,13 @@ public partial class MainWindow : Window
             {
                 var path = GetString(payload, "path") ?? "";
                 if (!File.Exists(path)) throw new Exception("文件不存在");
-                return FileInspector.Describe(path);
+                return await Task.Run(() => FileInspector.Describe(path));
             }
             case "file.hash":
             {
                 var path = GetString(payload, "path") ?? "";
                 if (!File.Exists(path)) throw new Exception("文件不存在");
-                return FileInspector.Sha256(path);
+                return await Task.Run(() => FileInspector.Sha256(path));
             }
             case "open.external":
             {
@@ -974,6 +1174,7 @@ public partial class MainWindow : Window
                 {
                     return new { found = false, password = "", message = "已停止恢复", tries = 0 };
                 }
+                finally { if(_recoverCts==cts) _recoverCts=null; }
             }
             case "pw.recoverCancel":
                 _recoverCts?.Cancel();
@@ -994,23 +1195,30 @@ public partial class MainWindow : Window
             case "nav.cache":
             {
                 var txt = TryReadText(AppPaths.NavCacheFile);
+#if HY_PORTABLE
+                if (!IsNavigationData(txt)) { var bundled=BundledNavigation(); return new { bundled.text, bundled.version, updatedAt = "", bundled = true }; }
+#endif
                 if (string.IsNullOrEmpty(txt)) return null;
                 var meta = MetaStore.Load(AppPaths.NavMetaFile);
                 return new { text = txt, version = meta?.Version ?? "", updatedAt = meta?.UpdatedAt ?? "" };
             }
             case "nav.fetch":
             {
-                var (txt, srcUsed) = await FetchFirstAsync(NavSourceCandidates(), 10);
+                var (txt, srcUsed) = await FetchFirstAsync(NavSourceCandidates(), 10, dataRefresh: true);
                 if (string.IsNullOrEmpty(txt))
                     throw new Exception("获取导航数据失败，请检查网络连接");
-                using (JsonDocument.Parse(txt)) { } // 校验是合法 JSON 再落盘
+                txt=txt.Replace("\r\n", "\n");
+                if (!IsNavigationData(txt)) throw new InvalidDataException("导航数据格式有误，已保留原有数据");
                 // sha256 校验：与 manifest 不符（被篡改/传输损坏）则拒绝落盘并回退旧缓存
-                var (expectedSha, _) = await GetManifestDigestAsync("nav");
+                var (expectedSha, ver) = await GetManifestDigestAsync("nav");
+#if HY_PORTABLE
+                if (string.IsNullOrEmpty(expectedSha)) throw new InvalidDataException("无法验证导航数据，已保留原有数据");
+#endif
                 if (!string.IsNullOrEmpty(expectedSha) && !Sha256Hex(txt).Equals(expectedSha, StringComparison.OrdinalIgnoreCase))
                 {
                     Logger.Write("nav.fetch sha256 mismatch: expected " + expectedSha + " got " + Sha256Hex(txt));
                     var oldTxt = TryReadText(AppPaths.NavCacheFile);
-                    if (!string.IsNullOrEmpty(oldTxt))
+                    if (IsNavigationData(oldTxt))
                     {
                         var oldMeta = MetaStore.Load(AppPaths.NavMetaFile);
                         return new { text = oldTxt, version = oldMeta?.Version ?? "", updatedAt = oldMeta?.UpdatedAt ?? "", warning = "数据校验失败，已使用本地缓存" };
@@ -1018,7 +1226,6 @@ public partial class MainWindow : Window
                     throw new Exception("导航数据校验失败（sha256 不匹配），且无本地缓存可用");
                 }
                 File.WriteAllText(AppPaths.NavCacheFile, txt, Encoding.UTF8);
-                var ver = await TryGetManifestVersionAsync("nav");
                 var meta = new DataMeta
                 {
                     Version = ver ?? "",
@@ -1067,31 +1274,7 @@ public partial class MainWindow : Window
                 return new { groups, version = "", updatedAt = "", warning = "community fetch failed" };
             }
             case "announce.get":
-            {
-                var (txt, _) = await FetchFirstAsync(AppDataCandidates("announcement.json"), 8);
-                if (!string.IsNullOrEmpty(txt))
-                {
-                    try
-                    {
-                        using var doc = JsonDocument.Parse(txt);
-                        var root = doc.RootElement;
-                        return new
-                        {
-                            id = GetString(root, "id") ?? "",
-                            title = GetString(root, "title") ?? "",
-                            body = GetString(root, "body") ?? "",
-                            publishedAt = GetString(root, "publishedAt") ?? "",
-                            level = GetString(root, "level") ?? "info",
-                            link = GetString(root, "link") ?? ""
-                        };
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Write("announce.get parse fail: " + ex.Message);
-                    }
-                }
-                return new { id = "", title = "", body = "", publishedAt = "", level = "info", link = "", warning = "announce fetch failed" };
-            }
+                return await Announcements.GetAsync();
             case "data.check":
             {
                 try
@@ -1100,7 +1283,14 @@ public partial class MainWindow : Window
                     var navLatest = vers.ContainsKey("nav") ? vers["nav"] : "";
                     var wikiLatest = vers.ContainsKey("wiki") ? vers["wiki"] : "";
                     if (string.IsNullOrEmpty(navLatest) && string.IsNullOrEmpty(wikiLatest))
+                        {
+#if HY_PORTABLE
+                        var local = IsNavigationData(TryReadText(AppPaths.NavCacheFile)) ? MetaStore.Load(AppPaths.NavMetaFile)?.Version : null;
+                        return new { nav = new { current = local ?? BundledNavigation().version, localOnly=true, bundled=local==null } };
+#else
                         return new { error = "无法读取数据版本清单" };
+#endif
+                        }
                     var navCur = MetaStore.Load(AppPaths.NavMetaFile)?.Version ?? "";
                     var wikiCur = MetaStore.Load(AppPaths.WikiMetaFile)?.Version ?? "";
                     return new
@@ -1124,25 +1314,38 @@ public partial class MainWindow : Window
             }
             case "wiki.sync":
             {
-                var (txt, srcUsed) = await FetchFirstAsync(WikiSourceCandidates(), 12);
+                var (txt, srcUsed) = await FetchFirstAsync(WikiSourceCandidates(), 12, dataRefresh:true);
                 if (string.IsNullOrEmpty(txt)) throw new Exception("同步 Wiki 失败：无法连接数据源");
-                var (expectedSha, _) = await GetManifestDigestAsync("wiki");
+                txt=txt.Replace("\r\n","\n");
+                var (expectedSha, version) = await GetManifestDigestAsync("wiki");
+                if (string.IsNullOrEmpty(expectedSha)) throw new InvalidDataException("无法验证 Wiki 数据，保留原有内容");
                 if (!string.IsNullOrEmpty(expectedSha) && !Sha256Hex(txt).Equals(expectedSha, StringComparison.OrdinalIgnoreCase))
                 {
                     Logger.Write("wiki.sync sha256 mismatch: expected " + expectedSha + " got " + Sha256Hex(txt));
                     throw new Exception("Wiki 数据校验失败（sha256 不匹配），已保留本地缓存");
                 }
-                _wiki = await WikiService.SyncFromTextAsync(txt, srcUsed, _settings.DataManifestUrl);
+                _wiki = await WikiService.SyncFromTextAsync(txt, srcUsed, _settings.DataManifestUrl, version);
                 return _wiki;
             }
             case "update.check":
-                return await UpdateCheckAsync(false);
+                return await _updates.Inspect(false);
+            case "update.pending":
+                return await _updates.Inspect(true);
+#if HY_PORTABLE
             case "update.download":
+                return await _updates.Download(GetString(payload,"tag"), pct => PostEvent("update.progress",new { pct }));
+            case "update.install":
             {
-                var url = GetString(payload, "url");
-                if (!string.IsNullOrEmpty(url)) Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-                return true;
+                var mode=GetString(payload,"automatic")== "auto";
+                bool Ready()=> IsLoaded && !_sessions.Busy && _analyzeCts==null && _recoverCts==null &&
+                    _settingsGate.CurrentCount==1 && !_choosingBackground && _moduleRestore?.IsCompleted!=false &&
+                    (!mode || _settings.UpdateMode=="auto");
+                var result=await _updates.Install(GetString(payload,"tag"), GetString(payload,"acceptedLatest"),
+                    ()=>Task.FromResult(Ready()), (file,p)=>UpdateFiles.Launch(file,p,Ready));
+                if(!result.Stale) _=Dispatcher.BeginInvoke(new Action(Close));
+                return result;
             }
+#endif
         }
         throw new Exception("未知操作：" + action);
     }
@@ -1264,23 +1467,107 @@ public partial class MainWindow : Window
         yield return AppSettings.DefaultRepoRaw + "data/" + file;
     }
 
+#if (DEBUG && HY_LOCAL_MODULES) || HY_PORTABLE
+    private static async Task StartBundledModulesAsync(ModuleInstallContext ctx)
+    {
+        // Only seed once per module. Subsequent starts respect explicit disable/uninstall.
+        foreach (var id in new[] { "gamecenter", "translation" })
+        {
+            try
+            {
+                var seeded = Path.Combine(AppPaths.DataDir, id + ".seeded");
+                var record = ModuleHost.LoadState().Modules.FirstOrDefault(x => x.Id == id);
+                bool initial = !File.Exists(seeded);
+                if (record == null && !initial) continue;
+                var sig = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "catalog", "modules.json.sig"));
+                if (record == null || record.State == "install_failed" || record.Signature != sig)
+                {
+                    var result = record == null || record.State == "install_failed"
+                        ? await ModuleInstaller.InstallAsync(id, ctx)
+                        : await ModuleInstaller.UpdateAsync(id, ctx);
+                    if (!(bool)result["ok"]) throw new InvalidDataException(JsonSerializer.Serialize(result));
+                    if (record?.State == "disabled") ModuleInstaller.SetEnabled(id, false, ctx);
+                }
+                if (initial)
+                {
+                    var state = ModuleHost.LoadState().Modules.First(x => x.Id == id).State;
+                    if (state == "installed")
+                    {
+                        var result = ModuleInstaller.SetEnabled(id, true, ctx);
+                        if (!(bool)result["ok"]) throw new InvalidDataException(JsonSerializer.Serialize(result));
+                    }
+                    File.WriteAllText(seeded, id);
+                }
+            }
+            catch (Exception ex) { Logger.Write("local module " + id + ": " + ex.Message); }
+        }
+        ModuleInstaller.RestoreEnabled(ctx);
+    }
+#endif
+
     private ModuleInstallContext ModuleCtx()
     {
         return new ModuleInstallContext
         {
             HostVersion = AppInfo.Version,
+#if (DEBUG && HY_LOCAL_MODULES) || HY_PORTABLE
+            RegistryEnabled = true,
+            RegistryUrls = [new Uri(Path.Combine(AppContext.BaseDirectory, "catalog", "modules.json")).AbsoluteUri],
+            SigUrls = [new Uri(Path.Combine(AppContext.BaseDirectory, "catalog", "modules.json.sig")).AbsoluteUri],
+#else
+            RegistryEnabled = false,
             RegistryUrls = AppDataCandidates("modules.json").ToList(),
             SigUrls = AppDataCandidates("modules.json.sig").ToList(),
             PackageMirrorBase = PagesDataBase + "packages/",
+#endif
             Emit = (id, data) => PostEvent("moduleState", data),
             OnEnable = (id, rec) => ModuleSupervisor.Enable(id, rec, AppPaths.ModulesDir, Path.Combine(AppPaths.DataDir, "module-data"), AppInfo.Version, (mid, d) => PostEvent("moduleState", d)),
             OnDisable = id => ModuleSupervisor.Disable(id)
         };
     }
 
-    /// <summary>多数据源并发竞速：谁先成功用谁，避免某个源超时拖慢整体（单源限时）。</summary>
-    private static async Task<(string text, string url)> FetchFirstAsync(IEnumerable<string> urls, int perTryTimeoutSec)
+    private static bool IsNavigationData(string text)
     {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            var root = doc.RootElement;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("gal", out _) &&
+                root.EnumerateObject().All(p => p.Value.ValueKind == JsonValueKind.Array &&
+                    p.Value.EnumerateArray().All(item => item.ValueKind == JsonValueKind.Object));
+        }
+        catch (JsonException) { return false; }
+    }
+
+#if HY_PORTABLE
+    private static (string text,string version) BundledNavigation()
+    {
+        var assembly = typeof(MainWindow).Assembly;
+        using var source = new StreamReader(assembly.GetManifestResourceStream("Offline.Navigation"), Encoding.UTF8);
+        using var manifest = assembly.GetManifestResourceStream("Offline.Manifest");
+        using var doc = JsonDocument.Parse(manifest);
+        var nav = doc.RootElement.GetProperty("data").GetProperty("nav");
+        var text = source.ReadToEnd().Replace("\r\n", "\n");
+        if (!Sha256Hex(text).Equals(nav.GetProperty("sha256").GetString(), StringComparison.OrdinalIgnoreCase)
+            || !IsNavigationData(text)) throw new InvalidDataException("内置导航数据校验失败");
+        return (text, nav.GetProperty("version").GetString());
+    }
+#endif
+
+    /// <summary>多数据源并发竞速：谁先成功用谁，避免某个源超时拖慢整体（单源限时）。</summary>
+    private static async Task<(string text, string url)> FetchFirstAsync(IEnumerable<string> urls, int perTryTimeoutSec, bool dataRefresh = false)
+    {
+#if HY_PORTABLE
+        // 首次进入使用内置数据。只在刷新导航或 Wiki 时访问官方数据源。
+        if (!dataRefresh) return (null, null);
+        urls = urls.Where(u => u == AppSettings.DefaultRepoRaw + "data/nav-data.json" ||
+                               u == AppSettings.DefaultRepoRaw + "data/manifest.json" ||
+                               u == PagesDataBase + "nav-data.json" || u == PagesDataBase + "manifest.json" ||
+                               u == PagesDataBase + "wiki-data.json" || u == AppSettings.DefaultRepoRaw + "data/wiki-data.json");
+#elif DEBUG && HY_LOCAL_MODULES
+        urls = Array.Empty<string>();
+#endif
         var list = urls.Where(u => !string.IsNullOrWhiteSpace(u)).Distinct().ToList();
         if (list.Count == 0) return (null, null);
         var tasks = list.Select(async u =>
@@ -1331,7 +1618,7 @@ public partial class MainWindow : Window
     /// <summary>从 manifest 读取指定数据项的 version 与 sha256（并发竞速取第一个可用 manifest）。</summary>
     private async Task<(string sha, string version)> GetManifestDigestAsync(string key)
     {
-        var (txt, _) = await FetchFirstAsync(ManifestCandidates(), 8);
+        var (txt, _) = await FetchFirstAsync(ManifestCandidates(), 8, dataRefresh: key is "nav" or "wiki");
         if (string.IsNullOrEmpty(txt)) return ("", "");
         try
         {
@@ -1350,38 +1637,30 @@ public partial class MainWindow : Window
         return ("", "");
     }
 
-    private async Task<string> TryGetManifestVersionAsync(string key)
-    {
-        try
-        {
-            var vers = await FetchManifestVersionsAsync();
-            return vers.ContainsKey(key) ? vers[key] : null;
-        }
-        catch (Exception ex)
-        {
-            Logger.Write("manifest version fail: " + ex.Message);
-            return null;
-        }
-    }
-
     private static bool IsNewer(string latest, string current) => CoreUtils.IsNewer(latest, current);
 
-    private async Task<string> AskPasswordAsync(string file, string layer)
-    {
-        _pendingPassword = new TaskCompletionSource<string>();
-        PostEvent("askPassword", new { file, layer, path = _lastTaskPath });
-        return await _pendingPassword.Task;
-    }
-
-    private async Task RunAnalysisAsync(string path, string mode)
+    private async Task RunAnalysisAsync(string path, string mode, string run)
     {
         _analyzeCts?.Cancel();
         var cts = new CancellationTokenSource();
         _analyzeCts = cts;
+        _analysisLog = null;
+        var log = new AnalysisLog(path,run);
+        void PostAnalyze(string type, string branch, string text, object layers = null)
+        {
+            if (cts.IsCancellationRequested) return;
+            if (type == "leaf" && branch != "concl")
+                log.Record(branch switch { "head" => "文件头", "ext" => "后缀与体积", "tail" => "尾部结构", "rule" => "规则匹配", _ => "分析" },text);
+            if (type == "ask") log.Record("询问",text);
+            if (type == "structure" && layers is List<AnalysisPreview.Layer> list) log.Structure(list);
+            if (type is "done" or "error") { log.Finish(text); _analysisLog = log; }
+            PostEvent("analyze", new { type, branch, text, run, layers });
+        }
         try
         {
-            var plan = Analyzer.BuildPlan(path, mode == "deep");
             PostAnalyze("status", null, "准备分析…");
+            log.Record("文件大小",new FileInfo(path).Length.ToString("N0") + " 字节");
+            var plan = await Task.Run(() => Analyzer.BuildPlan(path, mode == "deep"), cts.Token);
             await Task.Delay(300, cts.Token);
             foreach (var step in plan)
             {
@@ -1391,6 +1670,7 @@ public partial class MainWindow : Window
                     _pendingAnalyzeAnswer = new TaskCompletionSource<bool>();
                     PostAnalyze("ask", null, step.Ask);
                     var go = await _pendingAnalyzeAnswer.Task.WaitAsync(cts.Token);
+                    log.Record("选择",go ? "继续分析" : "采用当前结果");
                     if (!go)
                     {
                         PostAnalyze("done", null, step.Stop);
@@ -1404,7 +1684,11 @@ public partial class MainWindow : Window
                 PostAnalyze("leaf", step.Branch, step.Text);
             }
             cts.Token.ThrowIfCancellationRequested();
-            var final = Analyzer.ComposeFinal(path, false, null);
+            PostAnalyze("status",null,"读取文件结构…");
+            var layers = await Task.Run(() => AnalysisPreview.Read(path, cts.Token), cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            PostAnalyze("structure", null, "", layers);
+            var final = await Task.Run(() => Analyzer.ComposeFinal(path, false, null), cts.Token);
             PostAnalyze("leaf", "concl", final);
             await Task.Delay(200, cts.Token);
             PostAnalyze("done", null, final);
@@ -1414,64 +1698,13 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            PostAnalyze("done", null, "分析失败：" + ex.Message);
+            PostAnalyze("error", null, "分析失败：" + ex.Message);
+        }
+        finally
+        {
+            if (_analyzeCts == cts) { _analyzeCts = null; _pendingAnalyzeAnswer = null; }
+            cts.Dispose();
         }
     }
 
-    private void PostAnalyze(string type, string branch, string text)
-    {
-        PostEvent("analyze", new { type, branch, text });
-    }
-
-    private async Task<object> UpdateCheckAsync(bool silent)
-    {
-        try
-        {
-            var repo = _settings.UpdateRepo;
-            if (string.IsNullOrWhiteSpace(repo)) return new { latest = (string)null, error = "未设置更新源" };
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd(AppInfo.UserAgent);
-            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-            var resp = await http.GetAsync($"https://api.github.com/repos/{repo}/releases/latest");
-            if (!resp.IsSuccessStatusCode)
-            {
-                var err = (int)resp.StatusCode == 404 ? "仓库暂无发布版本" : $"GitHub 返回 {(int)resp.StatusCode}";
-                if ((int)resp.StatusCode == 404)
-                {
-                    var tagResp = await http.GetAsync($"https://api.github.com/repos/{repo}/tags?per_page=1");
-                    if (tagResp.IsSuccessStatusCode)
-                    {
-                        var tagBody = await tagResp.Content.ReadAsStringAsync();
-                        using var td = JsonDocument.Parse(tagBody);
-                        if (td.RootElement.ValueKind == JsonValueKind.Array && td.RootElement.GetArrayLength() > 0)
-                        {
-                            var tt = td.RootElement[0].TryGetProperty("name", out var tn) ? tn.GetString() ?? "" : "";
-                            var tv = tt.TrimStart('v', 'V');
-                            var hasNewTag = Version.TryParse(tv, out var lv2) && Version.TryParse(AppInfo.Version, out var cv2) && lv2 > cv2;
-                            if (!silent && !hasNewTag) PostEvent("toast", "当前已是最新版本");
-                            return new { latest = hasNewTag ? tt : null, notes = "来自仓库 Tag：" + tt, url = $"https://github.com/{repo}/tree/{tt}", current = AppInfo.Version };
-                        }
-                    }
-                }
-                if (!silent) PostEvent("toast", "检查更新失败：" + err);
-                return new { latest = (string)null, error = err };
-            }
-            var body = await resp.Content.ReadAsStringAsync();
-            using var doc = JsonDocument.Parse(body);
-            var root = doc.RootElement;
-            var tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
-            var notes = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
-            var url = root.TryGetProperty("html_url", out var u) ? u.GetString() ?? "" : "";
-            var latest = tag.TrimStart('v', 'V');
-            var current = AppInfo.Version;
-            var hasNew = Version.TryParse(latest, out var lv) && Version.TryParse(current, out var cv) && lv > cv;
-            if (!silent && !hasNew) PostEvent("toast", "当前已是最新版本");
-            return new { latest = hasNew ? tag : null, notes, url, current };
-        }
-        catch (Exception ex)
-        {
-            if (!silent) PostEvent("toast", "检查更新失败：" + ex.Message);
-            return new { latest = (string)null, error = ex.Message };
-        }
-    }
 }

@@ -44,7 +44,7 @@ public static class Formats
         if (IsSsef(h)) return Fmt.Enc;
         if (h.Length >= 4 && (Encoding.ASCII.GetString(h, 0, 4) == "ENC1" || Encoding.ASCII.GetString(h, 0, 4) == "ENC0")) return Fmt.Enc;
         if (h.Length >= 8 && h[0] == 0x89 && h[1] == 0x50 && h[2] == 0x4E && h[3] == 0x47 && h[4] == 0x0D && h[5] == 0x0A && h[6] == 0x1A && h[7] == 0x0A) return Fmt.Png;
-        if (h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF) return Fmt.Jpeg;
+        if (h.Length >= 3 && h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF) return Fmt.Jpeg;
         if (h.Length >= 6 && (Encoding.ASCII.GetString(h, 0, 6) == "GIF87a" || Encoding.ASCII.GetString(h, 0, 6) == "GIF89a")) return Fmt.Gif;
         if (h.Length >= 2 && h[0] == (byte)'B' && h[1] == (byte)'M') return Fmt.Bmp;
         if (h.Length >= 12 && Encoding.ASCII.GetString(h, 0, 4) == "RIFF" && Encoding.ASCII.GetString(h, 8, 4) == "WEBP") return Fmt.Webp;
@@ -215,14 +215,14 @@ public static class Formats
         }
     }
 
-    public static string CarveTrailingZip(string src, long start)
+    public static string CarveTrailingZip(string src, long start, string scratch, CancellationToken ct)
     {
-        var tmp = Path.Combine(Path.GetTempPath(), "heyue_carve_" + Guid.NewGuid().ToString("N") + ".zip");
+        var tmp = Path.Combine(scratch, "heyue_carve_" + Guid.NewGuid().ToString("N") + ".zip");
         using (var fs = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         using (var outFs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
         {
             fs.Seek(start, SeekOrigin.Begin);
-            fs.CopyTo(outFs);
+            CopyChunks(fs, outFs, ct);
         }
         return tmp;
     }
@@ -251,7 +251,19 @@ public static class Formats
         }
     }
 
-    public static string FindEmbeddedZip(string path)
+    internal static void CopyChunks(Stream input, Stream output, CancellationToken ct)
+    {
+        var buffer = new byte[81920];
+        int n;
+        while ((n = input.Read(buffer)) > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (output.Position > ExtractLimits.MaxTotalUncompressed - n) throw new InvalidDataException("临时归档超过大小上限");
+            output.Write(buffer, 0, n);
+        }
+    }
+
+    public static string FindEmbeddedZip(string path, string scratch = null, CancellationToken ct = default)
     {
         try
         {
@@ -271,11 +283,12 @@ public static class Formats
                     using var zip = new ZipArchive(ms, ZipArchiveMode.Read, true);
                     if (zip.Entries.Count == 0) continue;
                     if (!zip.Entries.Any(e => e.Name.Length > 0)) continue;
-                    var tmp = Path.Combine(Path.GetTempPath(), "heyue_ole_" + Guid.NewGuid().ToString("N") + ".zip");
+                    if (scratch == null) return path; // 分析只检测，不生成文件
+                    var tmp = Path.Combine(scratch, "heyue_ole_" + Guid.NewGuid().ToString("N") + ".zip");
                     using (var outFs = File.Create(tmp))
                     {
                         fs.Seek(i, SeekOrigin.Begin);
-                        fs.CopyTo(outFs);
+                        CopyChunks(fs, outFs, ct);
                     }
                     return tmp;
                 }
@@ -415,7 +428,6 @@ public static class PasswordGuesser
         if (m.Success)
         {
             var raw = m.Groups[1].Value.Trim();
-            const string lead = "@#-_=:.：";
             AddVariant(result, raw.TrimStart('@', '#', '-', '_', '=', ':', '：', '.'));
             AddVariant(result, Regex.Replace(raw, @"\.[A-Za-z0-9]{1,6}$", "").TrimStart('@', '#', '-', '_', '=', ':', '：', '.'));
             AddVariant(result, raw);
@@ -473,9 +485,11 @@ public static class Crc32
         return t;
     }
 
-    public static uint Compute(byte[] data)
+    public static uint Compute(byte[] data) => Update(0, data);
+
+    public static uint Update(uint previous, ReadOnlySpan<byte> data)
     {
-        var c = 0xFFFFFFFFu;
+        var c = previous ^ 0xFFFFFFFFu;
         foreach (var b in data) c = Table[(c ^ b) & 0xFF] ^ (c >> 8);
         return c ^ 0xFFFFFFFFu;
     }
@@ -579,7 +593,7 @@ public static class ZipCryptoExtractor
             try { return Encoding.GetEncoding(936).GetString(raw); } catch { return Encoding.UTF8.GetString(raw); }
         }
     }
-    public static List<ZipEntryInfo> ReadEntries(Stream fs)
+    public static List<ZipEntryInfo> ReadEntries(Stream fs, CancellationToken ct = default, int directoryLimit = 128 * 1024 * 1024)
     {
         var list = new List<ZipEntryInfo>();
         fs.Seek(0, SeekOrigin.Begin);
@@ -591,13 +605,14 @@ public static class ZipCryptoExtractor
         var eocd = -1;
         for (var i = tailLen - 22; i >= 0; i--)
         {
-            if (tail[i] == 0x50 && tail[i + 1] == 0x4B && tail[i + 2] == 0x05 && tail[i + 3] == 0x06) { eocd = i; break; }
+            if (tail[i] == 0x50 && tail[i + 1] == 0x4B && tail[i + 2] == 0x05 && tail[i + 3] == 0x06 && i + 22 + BitConverter.ToUInt16(tail, i + 20) == tailLen) { eocd = i; break; }
         }
-        if (eocd < 0) return list;
+        if (eocd < 0) throw new InvalidDataException("ZIP 缺少完整的末尾目录记录");
         var eocdAbs = len - tailLen + eocd;
         long count = BitConverter.ToUInt16(tail, eocd + 10);
         long cdSize = BitConverter.ToUInt32(tail, eocd + 12);
         long cdOffset = BitConverter.ToUInt32(tail, eocd + 16);
+        long directoryEnd = eocdAbs;
         // ZIP64：EOCD 字段为哨兵时，读取位于 EOCD 前 20 字节的 ZIP64 locator，再定位 ZIP64 EOCD 记录
         if (eocd >= 20 && tail[eocd - 20] == 0x50 && tail[eocd - 19] == 0x4B && tail[eocd - 18] == 0x06 && tail[eocd - 17] == 0x07)
         {
@@ -609,6 +624,7 @@ public static class ZipCryptoExtractor
                 if (fs.Read(z64, 0, 56) == 56 &&
                     z64[0] == 0x50 && z64[1] == 0x4B && z64[2] == 0x06 && z64[3] == 0x06)
                 {
+                    directoryEnd = z64Off;
                     var z64Count = BitConverter.ToInt64(z64, 32);
                     var z64CdSize = BitConverter.ToInt64(z64, 40);
                     var z64CdOffset = BitConverter.ToInt64(z64, 48);
@@ -617,18 +633,18 @@ public static class ZipCryptoExtractor
                 }
             }
         }
-        if (cdOffset < 0 || cdSize <= 0) return list;
-        // 若偏移不可信（数据前有前缀），按 EOCD 位置反推 CD 起点
-        if (cdOffset + cdSize > len) cdOffset = eocdAbs - cdSize;
-        if (cdOffset < 0 || cdOffset >= len) return list;
-        if (cdSize > len - cdOffset) cdSize = len - cdOffset;
-        if (cdSize > int.MaxValue) return list;
+        if (count == 0 && cdSize == 0 && cdOffset == 0 && directoryEnd == 0) return list;
+        if (count < 1 || count > ExtractLimits.MaxEntries)
+            throw new InvalidDataException($"ZIP 条目数量异常（{count} 个，上限 {ExtractLimits.MaxEntries}）");
+        if (cdOffset < 0 || cdSize < count * 46 || cdSize > directoryLimit || cdOffset != directoryEnd - cdSize)
+            throw new InvalidDataException("ZIP 中央目录不完整或过大");
         fs.Seek(cdOffset, SeekOrigin.Begin);
         var cd = new byte[(int)cdSize];
         fs.ReadExactly(cd, 0, (int)cdSize);
         var pos = 0;
         for (long n = 0; n < count && pos + 46 <= cd.Length; n++)
         {
+            ct.ThrowIfCancellationRequested();
             if (cd[pos] != 0x50 || cd[pos + 1] != 0x4B || cd[pos + 2] != 0x01 || cd[pos + 3] != 0x02) break;
             var e = new ZipEntryInfo
             {
@@ -643,7 +659,7 @@ public static class ZipCryptoExtractor
             var nameLen = BitConverter.ToUInt16(cd, pos + 28);
             var extraLen = BitConverter.ToUInt16(cd, pos + 30);
             var commentLen = BitConverter.ToUInt16(cd, pos + 32);
-            if (pos + 46 + nameLen > cd.Length) break;
+            if (nameLen == 0 || pos + 46 + nameLen + extraLen + commentLen > cd.Length) break;
             var rawName = new byte[nameLen];
             Array.Copy(cd, pos + 46, rawName, 0, nameLen);
             e.Name = DecodeName(rawName, e.Flags);
@@ -657,10 +673,22 @@ public static class ZipCryptoExtractor
 
             var lh = new byte[30];
             fs.Seek(e.LocalOffset, SeekOrigin.Begin);
-            if (fs.Read(lh, 0, 30) < 30) continue;
+            fs.ReadExactly(lh);
+            if (BitConverter.ToUInt32(lh) != 0x04034b50 || BitConverter.ToUInt16(lh, 8) != e.Method ||
+                BitConverter.ToUInt16(lh, 6) != e.Flags || e.CompSize < 0 || e.UncompSize < 0)
+                throw new InvalidDataException("ZIP 本地文件头无效：" + e.Name);
+            if ((e.Flags & 8) == 0 && (BitConverter.ToUInt32(lh,14) != e.Crc ||
+                (BitConverter.ToUInt32(lh,18) != uint.MaxValue && BitConverter.ToUInt32(lh,18) != e.CompSize) ||
+                (BitConverter.ToUInt32(lh,22) != uint.MaxValue && BitConverter.ToUInt32(lh,22) != e.UncompSize)))
+                throw new InvalidDataException("ZIP 本地文件头与目录不一致：" + e.Name);
             var lName = BitConverter.ToUInt16(lh, 26);
             var lExtra = BitConverter.ToUInt16(lh, 28);
             e.DataOffset = e.LocalOffset + 30 + lName + lExtra;
+            if (lName != nameLen || e.DataOffset > cdOffset - e.CompSize)
+                throw new InvalidDataException("ZIP 文件范围无效：" + e.Name);
+            var localName = new byte[lName];
+            fs.ReadExactly(localName);
+            if (!localName.SequenceEqual(rawName)) throw new InvalidDataException("ZIP 条目名称不一致");
             if (e.Method == 99)
             {
                 var ex = new byte[lExtra];
@@ -684,6 +712,7 @@ public static class ZipCryptoExtractor
             }
             list.Add(e);
         }
+        if (list.Count != count || pos != cd.Length) throw new InvalidDataException("ZIP 目录条目不完整");
         return list;
     }
 
@@ -930,7 +959,7 @@ public static class ZipCryptoExtractor
 
 public static class Lz4
 {
-    public static byte[] DecompressFrame(Stream input)
+    public static byte[] DecompressFrame(Stream input, CancellationToken ct = default)
     {
         var output = new MemoryStream();
         var magic = ReadUInt32(input);
@@ -955,6 +984,7 @@ public static class Lz4
         var compressedBlock = new MemoryStream();
         while (true)
         {
+            ct.ThrowIfCancellationRequested();
             var blockHeader = ReadUInt32(input);
             if (blockHeader == 0xFFFFFFFF) throw new InvalidDataException("不支持的 LZ4 独立块");
             if (blockHeader == 0) break;
@@ -1301,6 +1331,21 @@ public static class Analyzer
 
 public class TaskLayer
 {
+    public int NodeId { get; set; }
+    public int ParentId { get; set; }
+    public string File { get; set; } = "";
+    public bool DirectoryVisible { get; set; }
+    public bool WaitingInput { get; set; }
+    public string[] Entries { get; set; } = Array.Empty<string>();
+    public int EntryCount { get; set; }
+
+    internal void Preview(IEnumerable<string> names, int count)
+    {
+        EntryCount = count;
+        Entries = names.Where(n => !string.IsNullOrWhiteSpace(n)).Take(32)
+            .Select(n => n.Length > 240 ? n[..239] + "…" : n).ToArray();
+    }
+
     public string Label { get; set; } = "";
     public string State { get; set; } = "run";
     public string Detail { get; set; } = "";
@@ -1323,7 +1368,10 @@ public class ExtractionRunner
 {
     private readonly EngineLocator _engines;
     // 单次 RunAsync 内已处理的文件/输出目录集合，防止循环解压
-    private HashSet<string> _visited;
+    private readonly HashSet<string> _visited = new(StringComparer.OrdinalIgnoreCase);
+    private ExtractionTask _task;
+    internal int EntryLimit { get; init; } = ExtractLimits.MaxEntries;
+    internal long ByteLimit { get; init; } = ExtractLimits.MaxTotalUncompressed;
 
     public ExtractionRunner(EngineLocator engines)
     {
@@ -1332,7 +1380,7 @@ public class ExtractionRunner
 
     public async Task RunAsync(string path, string outputDir, Action<TaskSnapshot> push, Func<string, string, Task<string>> askPassword, CancellationToken ct, string taskId = null)
     {
-        _visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         var snap = new TaskSnapshot
         {
             Id = string.IsNullOrEmpty(taskId) ? Guid.NewGuid().ToString("N")[..8] : taskId,
@@ -1344,9 +1392,27 @@ public class ExtractionRunner
         push(snap);
         try
         {
-            Directory.CreateDirectory(outputDir);
-            await ProcessAsync(path, outputDir, 0, snap, push, askPassword, ct);
+            using var task = new ExtractionTask(outputDir, EntryLimit, ByteLimit);
+            var worker = new ExtractionRunner(_engines) { _task = task };
+            async Task<string> RequestInput(string file, string label)
+            {
+                var active = snap.Layers[^1];
+                active.WaitingInput = true;
+                push(snap);
+                string answer;
+                try { answer = await askPassword(file, label); }
+                finally { active.WaitingInput = false; }
+                if (answer != null)
+                {
+                    active.Detail = "正在验证";
+                    push(snap);
+                }
+                return answer;
+            }
+            await worker.ProcessAsync(path, task.Staging, 0, snap, push, RequestInput, ct);
+            ct.ThrowIfCancellationRequested();
             if (snap.Layers.Count == 0) throw new Exception("未识别为压缩 / 加密容器，未产生输出");
+            task.Commit(ct);
             snap.Status = "done";
             snap.Progress = 100;
             snap.Log = "已输出至 " + outputDir;
@@ -1360,8 +1426,20 @@ public class ExtractionRunner
         catch (Exception ex)
         {
             snap.Status = "failed";
-            snap.Error = ex.Message;
-            snap.Log = "失败：" + ex.Message;
+            snap.Error = ex switch
+            {
+                EndOfStreamException => "归档内容不完整，请检查文件是否下载完整",
+                PathTooLongException => "输出路径过长，请选择较短的输出目录",
+                UnauthorizedAccessException => "无法读取源文件或写入输出目录，请检查权限",
+                IOException io when (io.HResult & 0xffff) is 80 or 183 => "压缩包内有重名文件，已停止以避免覆盖",
+                _ => ex.Message
+            };
+            snap.Log = "失败：" + snap.Error;
+        }
+        if (snap.Status == "failed" && snap.Layers.Count != 0)
+        {
+            snap.Layers[^1].State = "fail";
+            snap.Layers[^1].Detail = snap.Error;
         }
         push(snap);
     }
@@ -1370,15 +1448,6 @@ public class ExtractionRunner
     {
         snap.Progress = Math.Min(92, snap.Progress + add);
         push(snap);
-    }
-
-    private static TaskLayer AddLayer(TaskSnapshot snap, string label, Action<TaskSnapshot> push)
-    {
-        snap.Log = $"正在执行：{label}…";
-        var l = new TaskLayer { Label = label, State = "run", Detail = "进行中" };
-        snap.Layers.Add(l);
-        push(snap);
-        return l;
     }
 
     private sealed class VolumeScheme
@@ -1486,19 +1555,15 @@ public class ExtractionRunner
         return null;
     }
 
-    private static bool TryCombineVolumes(string path, out string combined, out int parts)
+    private bool TryCombineVolumes(string path, out string combined, out List<string> parts, CancellationToken ct)
     {
         combined = null;
-        parts = 0;
+        parts = null;
         var dir = Path.GetDirectoryName(path) ?? ".";
         var name = Path.GetFileName(path);
         var scheme = MatchVolumeScheme(name, path);
         if (scheme == null) return false;
         var found = new List<string>();
-        if (scheme.Key.Contains(".z", StringComparison.OrdinalIgnoreCase) || scheme.Key.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
-        {
-            // zNN 分卷：按 z01, z02... 顺序合并（末卷 .zip 由调用方在错误时回退）
-        }
         // 通用：枚举同目录里属于同一方案的所有文件，按卷号排序
         var numbered = new List<(int n, string f)>();
         try
@@ -1516,7 +1581,6 @@ public class ExtractionRunner
         }
         if (numbered.Count < 2) return false;
         // 999 = 旧式 ZIP 分卷的末卷（同名 .zip）：排在 zNN 之后，按「最大卷号 + 1」参与连续性检查
-        var hasTail = numbered.Any(x => x.n == 999);
         var maxN = numbered.Where(x => x.n != 999).Select(x => x.n).DefaultIfEmpty(0).Max();
         for (var i = 0; i < numbered.Count; i++)
         {
@@ -1529,33 +1593,51 @@ public class ExtractionRunner
             if (numbered[i].n != i + 1) return false;
         }
         foreach (var (_, f) in numbered) found.Add(f);
-        combined = Path.Combine(Path.GetTempPath(), "heyue_vol_" + Guid.NewGuid().ToString("N") + "_" + Path.GetFileNameWithoutExtension(scheme.Key) + ".bin");
+        combined = Path.Combine(_task.Scratch, "heyue_vol_" + Guid.NewGuid().ToString("N") + "_" + Path.GetFileNameWithoutExtension(scheme.Key) + ".bin");
         using (var outFs = File.Create(combined))
         {
             foreach (var f in found)
             {
                 using var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                fs.CopyTo(outFs);
+                Formats.CopyChunks(fs, outFs, ct);
             }
         }
-        parts = found.Count;
+        parts = found;
         return true;
     }
 
-    private async Task ProcessAsync(string src, string outDir, int depth, TaskSnapshot snap, Action<TaskSnapshot> push, Func<string, string, Task<string>> askPassword, CancellationToken ct)
+    private async Task ProcessAsync(string src, string outDir, int depth, TaskSnapshot snap, Action<TaskSnapshot> push, Func<string, string, Task<string>> askPassword, CancellationToken ct, int parentId = 0, string displayName = null)
     {
-        if (depth > 5) return;
+        if (depth > 5) throw new InvalidDataException("超过嵌套解包深度上限");
         ct.ThrowIfCancellationRequested();
 
-        if (TryCombineVolumes(src, out var combined, out var parts))
+        TaskLayer AddLayer(string label)
         {
-            var vl = AddLayer(snap, "分卷合并", push);
+            snap.Log = $"正在执行：{label}…";
+            var node = new TaskLayer
+            {
+                NodeId = snap.Layers.Count + 1,
+                ParentId = parentId,
+                File = displayName ?? Path.GetFileName(src),
+                Label = label,
+                Detail = "进行中"
+            };
+            snap.Layers.Add(node);
+            push(snap);
+            return node;
+        }
+
+        if (TryCombineVolumes(src, out var combined, out var parts, ct))
+        {
+            foreach (var part in parts) _visited.Add(Path.GetFullPath(part));
+            var vl = AddLayer("分卷合并");
             vl.State = "done";
-            vl.Detail = $"{parts} 卷";
-            snap.Log = $"已合并 {parts} 个分卷";
+            vl.Detail = $"{parts.Count} 卷";
+            vl.Preview(parts.Select(p => Path.GetFileName(p)), parts.Count);
+            snap.Log = $"已合并 {parts.Count} 个分卷";
             Bump(snap, 8, push);
-            await ProcessAsync(combined, outDir, depth + 1, snap, push, askPassword, ct);
-            try { File.Delete(combined); } catch { }
+            await ProcessAsync(combined, outDir, depth + 1, snap, push, askPassword, ct, vl.NodeId, "合并后的归档");
+            if (snap.Layers[^1] == vl) throw new InvalidDataException("无法识别合并后的分卷内容");
             return;
         }
 
@@ -1564,13 +1646,13 @@ public class ExtractionRunner
 
         if (Formats.IsImage(fmt) && Formats.FindTrailingZip(src, out var start) >= 0)
         {
-            var layer = AddLayer(snap, "图种拆分", push);
-            var carved = Formats.CarveTrailingZip(src, start);
+            var layer = AddLayer("图种拆分");
+            var carved = Formats.CarveTrailingZip(src, start, _task.Scratch, ct);
             layer.State = "done";
             layer.Detail = "拆出内嵌 ZIP";
             snap.Log = $"图种拆分完成（偏移 {start}）";
             Bump(snap, 12, push);
-            await ProcessAsync(carved, outDir, depth + 1, snap, push, askPassword, ct);
+            await ProcessAsync(carved, outDir, depth + 1, snap, push, askPassword, ct, layer.NodeId, "图片内嵌 ZIP");
             return;
         }
 
@@ -1578,8 +1660,9 @@ public class ExtractionRunner
         {
             case Fmt.Ole:
             {
-                var layer = AddLayer(snap, "PPT / Office 打包", push);
-                var embedded = Formats.FindEmbeddedZip(src);
+                var layer = AddLayer("PPT / Office 打包");
+                var embedded = Formats.FindEmbeddedZip(src, _task.Scratch, ct);
+                ct.ThrowIfCancellationRequested();
                 if (embedded == null)
                 {
                     layer.State = "fail";
@@ -1590,56 +1673,56 @@ public class ExtractionRunner
                 layer.Detail = "拆出内嵌 ZIP 对象";
                 snap.Log = "已从 OLE 流中拆出内嵌 ZIP";
                 Bump(snap, 10, push);
-                await ProcessAsync(embedded, outDir, depth + 1, snap, push, askPassword, ct);
+                await ProcessAsync(embedded, outDir, depth + 1, snap, push, askPassword, ct, layer.NodeId, "Office 内嵌 ZIP");
                 return;
             }
             case Fmt.Zip:
             {
-                var layer = AddLayer(snap, "ZIP 解包", push);
+                var layer = AddLayer("ZIP 解包");
                 var result = await ExtractZipAutoAsync(src, outDir, snap, layer, push, askPassword, ct);
                 layer.State = "done";
                 layer.Detail = result;
                 snap.Log = "ZIP 解包完成（" + result + "）";
                 Bump(snap, 16, push);
-                await RecurseAsync(outDir, depth, snap, push, askPassword, ct);
+                await RecurseAsync(outDir, depth, snap, push, askPassword, ct, layer);
                 return;
             }
             case Fmt.Gzip:
             {
-                var layer = AddLayer(snap, "GZIP 解压", push);
+                var layer = AddLayer("GZIP 解压");
                 var outFile = await ExtractGzipAsync(src, outDir, ct);
                 layer.State = "done";
                 layer.Detail = Path.GetFileName(outFile);
                 snap.Log = "GZIP 解压完成";
                 Bump(snap, 16, push);
-                await ProcessAsync(outFile, Path.Combine(outDir, Path.GetFileName(outFile) + "_unpacked"), depth + 1, snap, push, askPassword, ct);
+                await RecurseAsync(outDir, depth, snap, push, askPassword, ct, layer, true);
                 return;
             }
             case Fmt.Tar:
             {
-                var layer = AddLayer(snap, "TAR 解包", push);
-                var n = ExtractTar(src, outDir);
+                var layer = AddLayer("TAR 解包");
+                var n = ExtractTar(src, outDir, ct);
                 layer.State = "done";
                 layer.Detail = $"{n} 个条目";
                 snap.Log = "TAR 解包完成";
                 Bump(snap, 16, push);
-                await RecurseAsync(outDir, depth, snap, push, askPassword, ct);
+                await RecurseAsync(outDir, depth, snap, push, askPassword, ct, layer);
                 return;
             }
             case Fmt.Lz4:
             {
-                var layer = AddLayer(snap, "LZ4 解压", push);
+                var layer = AddLayer("LZ4 解压");
                 var outFile = await ExtractLz4Async(src, outDir, ct);
                 layer.State = "done";
                 layer.Detail = Path.GetFileName(outFile);
                 snap.Log = "LZ4 解压完成";
                 Bump(snap, 16, push);
-                await ProcessAsync(outFile, Path.Combine(outDir, Path.GetFileName(outFile) + "_unpacked"), depth + 1, snap, push, askPassword, ct);
+                await RecurseAsync(outDir, depth, snap, push, askPassword, ct, layer, true);
                 return;
             }
             case Fmt.Enc:
             {
-                var layer = AddLayer(snap, Formats.IsSsef(head) ? "ENC 解密（S.S.E.）" : "ENC 解密", push);
+                var layer = AddLayer(Formats.IsSsef(head) ? "ENC 解密（S.S.E.）" : "ENC 解密");
                 var pw = await askPassword(Path.GetFileName(src), "ENC");
                 if (pw == null)
                 {
@@ -1659,11 +1742,7 @@ public class ExtractionRunner
                 layer.Detail = "已解密";
                 snap.Log = "ENC 解密完成";
                 Bump(snap, 16, push);
-                foreach (var o in outputs)
-                {
-                    if (Formats.IsArchive(Formats.Detect(Formats.ReadHead(o, 64))))
-                        await ProcessAsync(o, outDir, depth + 1, snap, push, askPassword, ct);
-                }
+                await RecurseAsync(outDir, depth, snap, push, askPassword, ct, layer);
                 return;
             }
             case Fmt.Rar4:
@@ -1674,7 +1753,7 @@ public class ExtractionRunner
             case Fmt.Zstd:
             {
                 var label = Formats.Label(fmt) + " 解包";
-                var layer = AddLayer(snap, label, push);
+                var layer = AddLayer(label);
                 layer.Detail = "解压中…";
                 var basePct = snap.Progress;
                 var onPct = new Action<int>(pv =>
@@ -1696,6 +1775,14 @@ public class ExtractionRunner
                         snap.Log = "已取消输入，任务暂停在 RAR 层";
                         throw new OperationCanceledException();
                     }
+                    // Never mix a partial first attempt with a retry.
+                    if (Directory.EnumerateFileSystemEntries(outDir).Any())
+                    {
+                        var rejected = Path.Combine(_task.Scratch, Guid.NewGuid().ToString("N"));
+                        Directory.Move(outDir, rejected);
+                        Directory.CreateDirectory(outDir);
+                        Directory.Delete(rejected, true);
+                    }
                     (ok, failure) = await TryExternalAsync(fmt, src, outDir, ct, pw, onPct);
                 }
                 if (!ok)
@@ -1708,7 +1795,7 @@ public class ExtractionRunner
                 layer.Detail = failure;
                 snap.Log = label + "完成";
                 Bump(snap, 16, push);
-                await RecurseAsync(outDir, depth, snap, push, askPassword, ct);
+                await RecurseAsync(outDir, depth, snap, push, askPassword, ct, layer);
                 return;
             }
         }
@@ -1719,17 +1806,15 @@ public class ExtractionRunner
         List<ZipEntryInfo> entries;
         using (var fs = File.OpenRead(src))
         {
-            entries = ZipCryptoExtractor.ReadEntries(fs);
+            entries = ZipCryptoExtractor.ReadEntries(fs, ct);
         }
         ValidateZipLimits(entries, outDir);
+        layer.Preview(entries.Select(e => e.Name), entries.Count);
+        layer.DirectoryVisible = layer.Entries.Length > 0;
         var encrypted = entries.Any(e => (e.Flags & 1) != 0);
         if (!encrypted)
         {
             return ExtractZipEntriesPlain(src, entries, outDir, ct);
-        }
-        if (entries.Count == 0)
-        {
-            return ExtractZipPlain(src, outDir, ct) + " 个条目";
         }
 
         var target = entries.FirstOrDefault(e => (e.Flags & 1) != 0) ?? entries[0];
@@ -1781,12 +1866,13 @@ public class ExtractionRunner
             foreach (var e in entries)
             {
                 ct.ThrowIfCancellationRequested();
-                if (string.IsNullOrEmpty(e.Name)) continue;
+                if (string.IsNullOrEmpty(e.Name)) throw new InvalidDataException("ZIP 条目名称为空");
                 var dest = Path.GetFullPath(Path.Combine(outDir, e.Name.Replace('/', Path.DirectorySeparatorChar)));
-                if (!dest.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                if (!dest.StartsWith(root, StringComparison.OrdinalIgnoreCase) || e.Name.Contains(':'))
                     throw new Exception("压缩包包含非法路径：" + e.Name);
                 if (e.Name.EndsWith("/") || e.Name.EndsWith("\\"))
                 {
+                    _task.Charge(1, 0);
                     Directory.CreateDirectory(dest);
                     continue;
                 }
@@ -1802,20 +1888,13 @@ public class ExtractionRunner
                 }
                 else
                 {
-                    fs.Seek(e.DataOffset, SeekOrigin.Begin);
-                    var comp = new byte[e.CompSize];
-                    fs.ReadExactly(comp, 0, comp.Length);
-                    if (e.Method == 0) plain = comp;
-                    else if (e.Method == 8)
-                    {
-                        using var ms = new MemoryStream(comp);
-                        plain = ZipCryptoExtractor.InflateBounded(ms, ExtractLimits.MaxEntryUncompressed);
-                    }
-                    else throw new Exception("不支持的压缩方式 " + e.Method);
+                    plain = ZipCryptoExtractor.ReadEntryData(fs, e);
+                    if (Crc32.Compute(plain) != e.Crc) throw new InvalidDataException("ZIP 校验失败：" + e.Name);
                 }
+                if (plain.LongLength != e.UncompSize) throw new InvalidDataException("ZIP 长度错误：" + e.Name);
                 written += plain.Length;
                 if (written > ExtractLimits.MaxTotalUncompressed) throw new Exception("解压数据总量超过上限（" + Formats.FormatSize(ExtractLimits.MaxTotalUncompressed) + "），已终止");
-                await File.WriteAllBytesAsync(dest, plain, ct);
+                _task.Copy(new MemoryStream(plain, false), dest, plain.LongLength, ct);
                 count++;
             }
         }
@@ -1872,109 +1951,49 @@ public class ExtractionRunner
         return null;
     }
 
-    private static string ExtractZipEntriesPlain(string src, List<ZipEntryInfo> entries, string outDir, CancellationToken ct)
+    private string ExtractZipEntriesPlain(string src, List<ZipEntryInfo> entries, string outDir, CancellationToken ct)
     {
-        ValidateZipLimits(entries, outDir);
-        var root = Path.GetFullPath(outDir);
-        if (!root.EndsWith(Path.DirectorySeparatorChar)) root += Path.DirectorySeparatorChar;
-        var count = 0;
-        long written = 0;
-        using var fs = File.OpenRead(src);
-        foreach (var e in entries)
+        using var zip = ZipFile.OpenRead(src);
+        if (zip.Entries.Count != entries.Count) throw new InvalidDataException("ZIP 目录条目数不一致");
+        var root = Path.GetFullPath(outDir) + Path.DirectorySeparatorChar;
+        int count = 0;
+        for (int i = 0; i < entries.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            if (string.IsNullOrEmpty(e.Name)) continue;
+            var e = entries[i];
             var dest = Path.GetFullPath(Path.Combine(outDir, e.Name.Replace('/', Path.DirectorySeparatorChar)));
-            if (!dest.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-            {
-                Logger.Write("zip skip unsafe path: " + e.Name);
-                continue;
-            }
+            if (Path.IsPathRooted(e.Name) || !dest.StartsWith(root, StringComparison.OrdinalIgnoreCase) || e.Name.Contains(':'))
+                throw new InvalidDataException("ZIP 路径无效：" + e.Name);
             if (e.Name.EndsWith("/") || e.Name.EndsWith("\\"))
             {
+                if (e.UncompSize != 0) throw new InvalidDataException("ZIP 目录项包含文件数据");
+                _task.Charge(1, 0);
                 Directory.CreateDirectory(dest);
                 continue;
             }
-            if (e.Method == 99)
-            {
-                Logger.Write("zip aes entry skipped: " + e.Name);
-                continue;
-            }
-            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            var data = ZipCryptoExtractor.ReadEntryData(fs, e);
-            written += data.Length;
-            if (written > ExtractLimits.MaxTotalUncompressed) throw new Exception("解压数据总量超过上限（" + Formats.FormatSize(ExtractLimits.MaxTotalUncompressed) + "），已终止");
-            File.WriteAllBytes(dest, data);
+            if (e.Method is not (0 or 8) || (e.Method == 0 && e.CompSize != e.UncompSize))
+                throw new InvalidDataException("不支持或损坏的 ZIP 条目：" + e.Name);
+            using var input = zip.Entries[i].Open();
+            _task.Copy(input, dest, e.UncompSize, ct, e.Crc);
             count++;
         }
-        return count + " 个条目";
+        return count + " 个文件";
     }
 
-    private static int ExtractZipPlain(string src, string outDir, CancellationToken ct)
+    private async Task RecurseAsync(string outDir, int depth, TaskSnapshot snap, Action<TaskSnapshot> push, Func<string, string, Task<string>> askPassword, CancellationToken ct, TaskLayer parent, bool keepExtension = false)
     {
-        var root = Path.GetFullPath(outDir);
-        if (!root.EndsWith(Path.DirectorySeparatorChar)) root += Path.DirectorySeparatorChar;
-        var count = 0;
-        try
-        {
-            using var zip = ZipFile.OpenRead(src);
-            foreach (var entry in zip.Entries)
-            {
-                ct.ThrowIfCancellationRequested();
-                var dest = Path.GetFullPath(Path.Combine(outDir, entry.FullName));
-                if (!dest.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-                    throw new Exception("压缩包包含非法路径：" + entry.FullName);
-                if (string.IsNullOrEmpty(entry.Name))
-                {
-                    Directory.CreateDirectory(dest);
-                    continue;
-                }
-                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                entry.ExtractToFile(dest, true);
-                count++;
-            }
-        }
-        catch (InvalidDataException)
-        {
-            throw new Exception("ZIP 数据损坏或已加密，内置内核无法解包");
-        }
-        return count;
-    }
-
-    private async Task RecurseAsync(string outDir, int depth, TaskSnapshot snap, Action<TaskSnapshot> push, Func<string, string, Task<string>> askPassword, CancellationToken ct)
-    {
-        if (depth >= 5) return;
-        // 扫描 outDir 及子目录（跳过 _unpacked 输出目录）；已访问集合防循环
-        var visited = _visited ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var all = new List<string>();
-        try
-        {
-            foreach (var f in Directory.EnumerateFiles(outDir, "*", SearchOption.AllDirectories))
-            {
-                var rel = Path.GetRelativePath(outDir, f);
-                if (rel.StartsWith("_unpacked" + Path.DirectorySeparatorChar) ||
-                    rel.Contains(Path.DirectorySeparatorChar + "_unpacked" + Path.DirectorySeparatorChar))
-                    continue;
-                all.Add(f);
-            }
-        }
-        catch { return; }
-        all.Sort(StringComparer.OrdinalIgnoreCase);
+        // Snapshot before extracting: each child processes its own output exactly once.
+        var all = Directory.GetFiles(outDir, "*", SearchOption.AllDirectories);
+        Array.Sort(all, StringComparer.OrdinalIgnoreCase);
         foreach (var f in all)
         {
             ct.ThrowIfCancellationRequested();
-            if (Path.GetFileName(f).StartsWith("heyue_")) continue;
-            string key;
-            try { key = Path.GetFullPath(f).ToUpperInvariant(); } catch { continue; }
-            if (!visited.Add(key)) continue;
+            if (!_visited.Add(Path.GetFullPath(f))) continue;
             var fmt = Formats.Detect(Formats.ReadHead(f, 512));
-            var nested = Formats.IsArchive(fmt) || (Formats.IsImage(fmt) && Formats.FindTrailingZip(f, out _) >= 0);
-            if (!nested) continue;
-            var sub = Path.Combine(outDir, Path.GetFileNameWithoutExtension(f) + "_unpacked");
-            var dirKey = "D|" + Path.GetFullPath(sub).ToUpperInvariant();
-            if (visited.Contains(dirKey)) continue;
-            visited.Add(dirKey);
-            await ProcessAsync(f, sub, depth + 1, snap, push, askPassword, ct);
+            if (!Formats.IsArchive(fmt) && !(Formats.IsImage(fmt) && Formats.FindTrailingZip(f, out _) >= 0)) continue;
+            if (depth >= 5) throw new InvalidDataException("嵌套超过 5 层，未展开：" + Path.GetFileName(f));
+            var sub = DesktopOutput.Create(Path.GetDirectoryName(f)!, f, "_unpacked", keepExtension);
+            await ProcessAsync(f, sub, depth + 1, snap, push, askPassword, ct, parent.NodeId, Path.GetRelativePath(outDir, f));
         }
     }
 
@@ -1993,47 +2012,45 @@ public class ExtractionRunner
         return Path.Combine(outDir, stem + " (" + Guid.NewGuid().ToString("N")[..6] + ")" + ext);
     }
 
-    private static async Task<string> ExtractGzipAsync(string src, string outDir, CancellationToken ct)
+    private async Task<string> ExtractGzipAsync(string src, string outDir, CancellationToken ct)
     {
         var name = Path.GetFileNameWithoutExtension(src);
         if (string.IsNullOrWhiteSpace(name)) name = "output";
         var dest = UniquePath(outDir, name);
         await using var input = File.OpenRead(src);
+        if (input.Length < 18) throw new InvalidDataException("GZIP 文件不完整");
+        _task.Charge(1, 0);
         await using var gz = new GZipStream(input, CompressionMode.Decompress);
-        await using var output = File.Create(dest);
+        await using var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         var buf = new byte[81920];
         long total = 0;
-        try
+        while (true)
         {
             int n;
-            while ((n = await gz.ReadAsync(buf.AsMemory(0, buf.Length), ct)) > 0)
-            {
-                total += n;
-                if (total > ExtractLimits.MaxEntryUncompressed) throw new InvalidDataException("GZIP 解压数据超过大小上限（" + Formats.FormatSize(ExtractLimits.MaxEntryUncompressed) + "）");
-                await output.WriteAsync(buf.AsMemory(0, n), ct);
-            }
-        }
-        catch
-        {
-            try { await output.DisposeAsync(); } catch { }
-            try { if (File.Exists(dest)) File.Delete(dest); } catch { }
-            throw;
+            try { n = await gz.ReadAsync(buf.AsMemory(), ct); }
+            catch (InvalidDataException ex) { throw new InvalidDataException("GZIP 文件不完整或校验失败", ex); }
+            if (n == 0) break;
+            total += n;
+            if (total > ExtractLimits.MaxEntryUncompressed) throw new InvalidDataException("GZIP 解压数据超过大小上限（" + Formats.FormatSize(ExtractLimits.MaxEntryUncompressed) + "）");
+            _task.Charge(0, n);
+            await output.WriteAsync(buf.AsMemory(0, n), ct);
         }
         return dest;
     }
 
-    private static async Task<string> ExtractLz4Async(string src, string outDir, CancellationToken ct)
+    private async Task<string> ExtractLz4Async(string src, string outDir, CancellationToken ct)
     {
         var name = Path.GetFileNameWithoutExtension(src);
         if (string.IsNullOrWhiteSpace(name)) name = "output";
         var dest = UniquePath(outDir, name);
         await using var input = File.OpenRead(src);
-        var data = await Task.Run(() => Lz4.DecompressFrame(input), ct);
+        var data = await Task.Run(() => Lz4.DecompressFrame(input, ct), ct);
+        _task.Charge(1, data.Length);
         await File.WriteAllBytesAsync(dest, data, ct);
         return dest;
     }
 
-    private static int ExtractTar(string src, string outDir)
+    private int ExtractTar(string src, string outDir, CancellationToken ct)
     {
         var count = 0;
         var root = Path.GetFullPath(outDir);
@@ -2043,19 +2060,21 @@ public class ExtractionRunner
         TarEntry entry;
         while ((entry = tar.GetNextEntry()) != null)
         {
-            var name = entry.Name.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
-            if (string.IsNullOrEmpty(name)) continue;
+            ct.ThrowIfCancellationRequested();
+            var name = entry.Name.Replace('/', Path.DirectorySeparatorChar);
             var dest = Path.GetFullPath(Path.Combine(outDir, name));
-            if (!dest.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
+            if (entry.EntryType == TarEntryType.Directory && Path.TrimEndingDirectorySeparator(dest) == Path.TrimEndingDirectorySeparator(root)) continue;
+            if (!dest.StartsWith(root, StringComparison.OrdinalIgnoreCase) || name.Contains(':') || Path.IsPathRooted(name))
+                throw new InvalidDataException("TAR 路径无效：" + name);
             if (entry.EntryType == TarEntryType.Directory)
             {
+                _task.Charge(1, 0);
                 Directory.CreateDirectory(dest);
                 continue;
             }
-            if (entry.DataStream == null) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            using var outFs = File.Create(dest);
-            entry.DataStream.CopyTo(outFs);
+            if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.ContiguousFile))
+                throw new InvalidDataException("TAR 包含不支持的条目：" + name);
+            _task.Copy(entry.DataStream ?? Stream.Null, dest, entry.Length, ct);
             count++;
         }
         return count;
@@ -2095,16 +2114,21 @@ public class ExtractionRunner
                 if (p == null) return null;
                 var stdoutTask = p.StandardOutput.ReadToEndAsync(ct);
                 var stderrTask = p.StandardError.ReadToEndAsync(ct);
-                await p.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromMinutes(20), ct);
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                deadline.CancelAfter(TimeSpan.FromMinutes(20));
+                await _task.WatchAsync(p, outDir, deadline.Token);
                 var so = await stdoutTask;
                 var se = await stderrTask;
                 Logger.Write($"ssef exit={p.ExitCode} out={outDir} stdout={(so.Length > 300 ? so[^300..] : so)} stderr={(se.Length > 300 ? se[^300..] : se)}");
                 if (p.ExitCode == 0)
                 {
+                    _task.InspectExternal(outDir, true, ct);
                     var created = Directory.GetFiles(outDir).Where(f => !before.Contains(f)).ToList();
                     if (created.Count > 0) return created;
                 }
             }
+            catch (OperationCanceledException) { throw; }
+            catch (InvalidDataException) { throw; }
             catch (Exception ex)
             {
                 Logger.Write("ssef error: " + ex.Message);
@@ -2122,45 +2146,6 @@ public class ExtractionRunner
         if (seconds < 120) seconds = 120;
         if (seconds > 1800) seconds = 1800;
         return TimeSpan.FromSeconds(seconds);
-    }
-
-    /// <summary>外部内核解包后的二次校验：统计 outDir 内文件（数/大小/越界路径），超限或越界视为失败。</summary>
-    private static string ValidateExtractedDir(string outDir)
-    {
-        try
-        {
-            if (!Directory.Exists(outDir)) return null;
-            var root = Path.GetFullPath(outDir);
-            if (!root.EndsWith(Path.DirectorySeparatorChar)) root += Path.DirectorySeparatorChar;
-            long total = 0;
-            var count = 0;
-            foreach (var fi in new DirectoryInfo(outDir).EnumerateFiles("*", SearchOption.AllDirectories))
-            {
-                count++;
-                if (count > ExtractLimits.MaxEntries) return $"外部解包条目数超过上限（{ExtractLimits.MaxEntries}）";
-                if (fi.Length > ExtractLimits.MaxEntryUncompressed)
-                    return $"外部解包单文件超过上限（{Formats.FormatSize(fi.Length)}）";
-                total += fi.Length;
-                if (total > ExtractLimits.MaxTotalUncompressed) return $"外部解包总大小超过上限（{Formats.FormatSize(ExtractLimits.MaxTotalUncompressed)}）";
-                try
-                {
-                    if (!Path.GetFullPath(fi.FullName).StartsWith(root, StringComparison.OrdinalIgnoreCase))
-                        return "外部解包产物路径越界：" + fi.Name;
-                }
-                catch { }
-            }
-            // 检查符号链接/重解析点（防同目录外写）
-            foreach (var di in new DirectoryInfo(outDir).EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
-            {
-                if ((di.Attributes & FileAttributes.ReparsePoint) != 0)
-                    return "外部解包产物包含链接/重解析点，已拒绝：" + di.Name;
-            }
-            return null;
-        }
-        catch (Exception ex)
-        {
-            return "外部解包校验失败：" + ex.Message;
-        }
     }
 
     private async Task<(bool ok, string detail)> TryExternalAsync(Fmt fmt, string src, string outDir, CancellationToken ct, string password = null, Action<int> onProgress = null)
@@ -2190,6 +2175,7 @@ public class ExtractionRunner
             psi.ArgumentList.Add("x");
             psi.ArgumentList.Add("-y");
             psi.ArgumentList.Add("-bsp1");
+            psi.ArgumentList.Add("-aou");
             psi.ArgumentList.Add(password == null ? "-p" : "-p" + password);
             psi.ArgumentList.Add("-o" + outDir);
             psi.ArgumentList.Add(src);
@@ -2233,7 +2219,7 @@ public class ExtractionRunner
             timeout.CancelAfter(timeoutSpan);
             try
             {
-                await p.WaitForExitAsync(timeout.Token);
+                await _task.WatchAsync(p, outDir, timeout.Token);
             }
             catch (OperationCanceledException)
             {
@@ -2246,25 +2232,9 @@ public class ExtractionRunner
             string so = "", se = "";
             try { so = await outTask.WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
             try { se = await errTask.WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
-            if (p.ExitCode == 0 || p.ExitCode == 1)
+            if (p.ExitCode == 0)
             {
-                var v = ValidateExtractedDir(outDir);
-                if (v != null)
-                {
-                    Logger.Write("engine output rejected: " + v);
-                    try
-                    {
-                        if (Directory.Exists(outDir))
-                        {
-                            foreach (var fi in new DirectoryInfo(outDir).EnumerateFiles("*", SearchOption.AllDirectories))
-                            {
-                                try { fi.Delete(); } catch { }
-                            }
-                        }
-                    }
-                    catch { }
-                    return (false, "内核执行失败：" + v);
-                }
+                _task.InspectExternal(outDir, true, ct);
                 detail = "内置内核完成";
                 return (true, detail);
             }
@@ -2278,7 +2248,7 @@ public class ExtractionRunner
         }
         catch (Exception ex)
         {
-            detail = "内核执行失败：" + ex.Message;
+            detail = "解包中止：" + ex.Message;
             Logger.Write("engine error: " + ex.Message);
             return (false, detail);
         }

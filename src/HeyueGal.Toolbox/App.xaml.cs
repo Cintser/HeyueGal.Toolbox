@@ -9,6 +9,15 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+#if HY_PORTABLE
+        if (e.Args.Length==2 && e.Args[0]=="--finish-update")
+        {
+            Shutdown(UpdateFiles.Finish(e.Args[1]));
+            return;
+        }
+        if (e.Args.Length==2 && e.Args[0]=="--updated" && Guid.TryParseExact(e.Args[1],"N",out var stage))
+            _=UpdateFiles.CleanupAfterRestart(stage);
+#endif
         Logger.Write("app start " + string.Join(" ", e.Args));
         try
         {
@@ -17,7 +26,15 @@ public partial class App : Application
         catch
         {
         }
-        AppAssets.CleanupTemp();
+#if DEBUG && HY_LOCAL_MODULES
+        using (var key = new StreamReader(typeof(App).Assembly.GetManifestResourceStream("LocalModules.PublicKey")))
+        {
+            ModuleSignature.ClearTestKeys();
+            ModuleSignature.RegisterTestKey("local-business", key.ReadToEnd());
+            ModuleSignature.AllowTestKeys = true;
+        }
+
+#endif
         if (e.Args.Length >= 2 && e.Args[0] == "--rarhash")
         {
             File.WriteAllText(e.Args[2], Rar5Hash.Extract(e.Args[1]) ?? "NULL");

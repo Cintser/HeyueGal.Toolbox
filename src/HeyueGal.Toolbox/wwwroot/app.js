@@ -56,10 +56,52 @@ if (IS_HOST) {
 const pages = [...document.querySelectorAll('.page')];
 const navs = [...document.querySelectorAll('.nav')];
 const pill = document.getElementById('pill');
-const pageIds = { tasks: 0, analyze: 1, env: 2, wiki: 3, nav: 4, settings: 5 };
+// 模块会改变按钮的实际高度，选中框以当前布局为准。
 
 let currentPage = 'tasks';
-function go(name) {
+// Only page keys belong to shell history. Never keep a detached module or its session.
+let backPages = [], forwardPages = [], moduleNavigation = null;
+function rememberPage(stack, name) {
+  if (stack.at(-1) !== name) stack.push(name);
+  if (stack.length > 100) stack.shift();
+}
+function forgetPage(name) {
+  backPages = backPages.filter(v => v !== name);
+  forwardPages = forwardPages.filter(v => v !== name);
+}
+function travel(step) {
+  if (railDrag || document.querySelector('.mask.show, dialog[open], #updatePop.show')) return;
+  const page = currentPage.startsWith('mod-') ? modulePages.get(currentPage.slice(4))?.page : null;
+  if (page?.hasAttribute('aria-busy') || page?.shadowRoot?.querySelector('dialog[open], .surface[inert]')) return;
+  if (moduleNavigation?.move(step)) return;
+  const from = step < 0 ? backPages : forwardPages;
+  while (from.length) {
+    const name = from.pop();
+    if (name === currentPage || (name.startsWith('mod-') && !modulePages.has(name.slice(4)))) continue;
+    rememberPage(step < 0 ? forwardPages : backPages, currentPage);
+    go(name, true);
+    break;
+  }
+}
+if (IS_HOST) {
+  // WebView2 owns the child HWND. Handle its composed events once, including Shadow DOM.
+  // Suppress the release/default browser action too, but only move on the press.
+  for (const type of ['mousedown', 'mouseup', 'auxclick']) window.addEventListener(type, e => {
+    if (e.button !== 3 && e.button !== 4) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (type === 'mousedown' && !(e.buttons & 7)) travel(e.button === 3 ? -1 : 1);
+  }, true);
+}
+function go(name, replay = false) {
+  const previous = currentPage;
+  if (name !== previous) {
+    if (!replay) {
+      if (!previous.startsWith('mod-') || modulePages.has(previous.slice(4))) rememberPage(backPages, previous);
+      forwardPages.length = 0;
+    }
+    moduleNavigation = null;
+  }
   currentPage = name;
   pages.forEach(p => p.classList.toggle('active', p.id === 'page-' + name));
   navs.forEach(n => n.classList.toggle('active', n.dataset.page === name));
@@ -67,27 +109,265 @@ function go(name) {
     r.page.classList.toggle('active', r.page.id === 'page-' + name);
     r.nav.classList.toggle('active', r.nav.dataset.page === name);
   });
-  const idx = pageIds[name] != null ? pageIds[name] : moduleNavIndex(name);
-  pill.style.transform = 'translateY(' + (idx * 66) + 'px)';
+  alignNavPill();
+  if (IS_HOST && name !== previous) {
+    const token = ++moduleViewToken;
+    if (previous.startsWith('mod-')) {
+      const previousPage = modulePages.get(previous.slice(4))?.page;
+      previousPage?.shadowRoot?.replaceChildren();
+      callHost('module.page.close').catch(() => {});
+    }
+    if (name.startsWith('mod-')) {
+      const id = name.slice(4);
+      const rec = modulePages.get(id);
+      if (!rec) { go('settings'); return; }
+      openModulePage(id, rec.page, token);
+    }
+  }
   if (name === 'nav') loadNav();
-  if (name === 'settings') { refreshDataStatus(); refreshModules(); }
+  if (name === 'settings') { refreshDataStatus(); refreshPending(); refreshModules(true); }
 }
 navs.forEach(n => n.addEventListener('click', () => go(n.dataset.page)));
 document.getElementById('gearBtn').addEventListener('click', () => go('settings'));
 
 const modulePages = new Map();
-const MODULE_NAV_ICON = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>';
-function moduleNavIndex(name) {
-  const list = [...document.querySelectorAll('.rail .nav')];
-  return Math.max(0, list.findIndex(n => n.dataset.page === name));
+let moduleViewToken = 0;
+// Only compiled, first-party resources. Never derive a script URL from module metadata.
+const officialViews = new Map([['gamecenter', 'GameCenter'], ['translation', 'Translation']]);
+const viewResources = new Map();
+function officialResource(file) {
+  if (!viewResources.has(file)) {
+    const pending = fetch('/official/' + file).then(response => {
+      if (!response.ok) throw new Error('无法加载内置视图');
+      return response.text();
+    }).catch(error => { viewResources.delete(file); throw error; });
+    viewResources.set(file, pending);
+  }
+  return viewResources.get(file);
 }
+async function loadOfficialView(id) {
+  const name = officialViews.get(id);
+  const [bridge, view, html, base, skin] = await Promise.all([
+    import('/official/bridge.js'), import('/official/' + name + '.js'),
+    officialResource(name + '.html'), officialResource('module.css'), officialResource('skin.css')
+  ]);
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('script,link').forEach(el => el.remove());
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(base + '\n' + skin);
+  return { create: bridge.createModuleUI, mount: view['mount' + name], sheet, body: doc.body };
+}
+const officialTemplates = new Map();
+function officialTemplate(id) {
+  if (!officialTemplates.has(id)) {
+    officialTemplates.set(id, loadOfficialView(id).catch(error => { officialTemplates.delete(id); throw error; }));
+  }
+  return officialTemplates.get(id);
+}
+async function openModulePage(id, page, token) {
+  const active = () => token === moduleViewToken && page.isConnected;
+  page.setAttribute('aria-busy', 'true');
+  try {
+    if (!officialViews.has(id)) {
+      if (!await callHost('module.page.open', moduleBounds(id))) throw new Error('模块不可用');
+      return;
+    }
+    // Mount the already-prepared controls before the host round trip. Only
+    // business requests depend on the session, not the first paint.
+    const opening = callHost('module.ui.open', { id }).catch(() => null);
+    const template = await officialTemplate(id);
+    if (!active()) return;
+    const scope = page.shadowRoot || page.attachShadow({ mode: 'open' });
+    const surface = document.createElement('div');
+    surface.className = 'surface';
+    surface.append(...template.body.cloneNode(true).childNodes);
+    scope.adoptedStyleSheets = [template.sheet];
+    scope.replaceChildren(surface);
+    page.scrollTop = 0;
+    let serial = 0;
+    const request = async (action, params) => {
+      const session = await opening;
+      if (!active() || !session) return null;
+      const message = { source: 'hy-module', id, requestId: ++serial, action, params };
+      if (JSON.stringify(message).length > 250000) throw new Error('本次内容过长，请分批保存。');
+      const reply = await callHost('module.ui.call', { session, message });
+      if (!active() || reply?.source !== 'hy-host' || reply.id !== id || reply.requestId !== message.requestId) return null;
+      return reply;
+    };
+    const branch = () => { if (active()) forwardPages.length = 0; };
+    moduleNavigation = template.mount(template.create(surface, request, branch));
+    if (!await opening) throw new Error('模块不可用');
+  } catch (error) {
+    if (active()) moduleViewFailed(id);
+  } finally {
+    if (active() || !page.classList.contains('active')) page.removeAttribute('aria-busy');
+  }
+}
+function moduleBounds(id) {
+  const box = document.querySelector('.main').getBoundingClientRect();
+  return { id, left: box.left, top: box.top, right: Math.max(0, innerWidth - box.right), bottom: Math.max(0, innerHeight - box.bottom) };
+}
+function moduleViewFailed(id) {
+  if (currentPage !== 'mod-' + id) return;
+  go('settings', true);
+  forgetPage('mod-' + id);
+  toast('模块页面加载失败，请检查模块文件或重新启用');
+}
+window.addEventListener('resize', () => {
+  if (IS_HOST && currentPage.startsWith('mod-') && !officialViews.has(currentPage.slice(4))) callHost('module.page.layout', moduleBounds(currentPage.slice(4))).catch(() => {});
+});
+function hasModulePage(m) {
+  return !!(m && m.id && m.webEntry && m.state === 'enabled' && m.runtimeState === 'running');
+}
+const TRANSLATE_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.5h13M8.5 2.5v3M12 5.5C11.4 10 7.8 14.5 2.5 17M5 8c1.2 3.1 3.4 5.4 6.3 7.3M12 21l4.7-11h.7L22 21m-8.2-4h6.4"/></svg>';
+const MODULE_NAV_ICON = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>';
+function alignNavPill() {
+  const active = document.querySelector('.rail .nav.active');
+  if (!active || !active.offsetHeight) return;
+  pill.style.height = active.offsetHeight + 'px';
+  pill.style.transform = 'translateY(' + (active.offsetTop - pill.offsetTop) + 'px)';
+}
+const railObserver = new ResizeObserver(alignNavPill);
+railObserver.observe(navs[0]);
+
+const sideRail = pill.parentElement;
+const railOrderKey = 'hy_rail_order_v1';
+const builtInPages = navs.map(b => b.dataset.page);
+function readRailOrder() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(railOrderKey));
+    if (Array.isArray(ids) && ids.length <= 256 && new Set(ids).size === ids.length &&
+        builtInPages.every(id => ids.includes(id)) && ids.every(id => typeof id === 'string' &&
+          (builtInPages.includes(id) || /^mod-[a-zA-Z0-9_.-]{1,128}$/.test(id)))) return ids;
+  } catch {}
+  return [];
+}
+let railPreference = readRailOrder();
+function orderedRailIds() {
+  const ids = railPreference.length ? [...railPreference] : [...builtInPages];
+  const modules = [...modulePages.values()].sort((a,b) => a.rank - b.rank || a.nav.dataset.page.localeCompare(b.nav.dataset.page));
+  const additions = modules.map(m => m.nav.dataset.page).filter(id => !ids.includes(id));
+  ids.splice(Math.min(ids.indexOf('nav'), ids.indexOf('settings')), 0, ...additions);
+  return ids;
+}
+function applyRailOrder() {
+  const buttons = new Map([...sideRail.querySelectorAll('.nav')].map(b => [b.dataset.page,b]));
+  let previous = pill;
+  for (const id of orderedRailIds()) {
+    const button = buttons.get(id);
+    if (!button) continue;
+    if (previous.nextElementSibling !== button) previous.after(button);
+    previous = button;
+  }
+  alignNavPill();
+  renderRailEditor();
+}
+const railEditor = document.getElementById('railEditor');
+const railList = document.getElementById('railList');
+const railToggle = document.getElementById('railToggle');
+const railReset = document.getElementById('railReset');
+const railStatus = document.getElementById('railStatus');
+let railDrag = null;
+function renderRailEditor() {
+  railDrag = null;
+  const buttons = [...sideRail.querySelectorAll('.nav')];
+  document.getElementById('railSummary').textContent = buttons.map(b => b.querySelector('span').textContent).join(' · ');
+  if (railEditor.hidden) return;
+  railList.replaceChildren();
+  railStatus.textContent = '拖动名称或点击上下箭头调整顺序，自动保存。';
+  buttons.forEach((button,index) => {
+    const id = button.dataset.page, name = button.querySelector('span').textContent;
+    const row = document.createElement('li');
+    row.dataset.railId = id;
+    const handle = document.createElement('span');
+    handle.className = 'rail-handle';
+    handle.append(button.querySelector('svg').cloneNode(true), name);
+    row.append(handle);
+    for (const delta of [-1,1]) {
+      const arrow = document.createElement('button');
+      arrow.type = 'button';
+      arrow.dataset.move = String(delta);
+      arrow.title = (delta < 0 ? '上移' : '下移') + name;
+      arrow.setAttribute('aria-label', arrow.title);
+      arrow.disabled = !buttons[index + delta];
+      arrow.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l5-5 5 5"/></svg>';
+      if (delta > 0) arrow.firstChild.style.transform = 'rotate(180deg)';
+      arrow.onclick = () => {
+        const next = index + delta;
+        moveRailItem(id, next);
+        const target = railList.children[next];
+        const same = target.querySelector(`[data-move="${delta}"]`);
+        (same.disabled ? target.querySelector('button:enabled') : same).focus();
+      };
+      row.append(arrow);
+    }
+    railList.append(row);
+  });
+}
+function saveRailOrder(ids) {
+  try {
+    if (ids.length) localStorage.setItem(railOrderKey, JSON.stringify(ids));
+    else localStorage.removeItem(railOrderKey);
+  } catch { toast('无法保存侧栏顺序，请检查本地存储。'); applyRailOrder(); return false; }
+  railPreference = ids;
+  applyRailOrder();
+  return true;
+}
+function moveRailItem(id, next) {
+  const visible = [...sideRail.querySelectorAll('.nav')].map(b => b.dataset.page);
+  const from = visible.indexOf(id);
+  if (from < 0 || !visible[next] || next === from) return;
+  const slots = new Set(visible);
+  visible.splice(from,1);
+  visible.splice(next,0,id);
+  let i = 0;
+  // 暂时禁用的模块不参与移动，重新启用时返回原来的位置。
+  if (saveRailOrder(orderedRailIds().map(key => slots.has(key) ? visible[i++] : key)))
+    railStatus.textContent = `顺序已保存，${sideRail.querySelectorAll('.nav')[next].textContent.trim()}已移到第 ${next + 1} 位。`;
+}
+railToggle.onclick = () => {
+  const show = railEditor.hidden;
+  railEditor.hidden = railReset.hidden = !show;
+  railToggle.setAttribute('aria-expanded', String(show));
+  railToggle.textContent = show ? '完成' : '调整排序';
+  renderRailEditor();
+};
+railReset.onclick = () => { if (saveRailOrder([])) railStatus.textContent = '已恢复默认顺序。'; };
+railList.onpointerdown = e => {
+  if (e.button !== 0 || !e.isPrimary || !e.target.closest('.rail-handle')) return;
+  const row = e.target.closest('li');
+  railList.setPointerCapture(e.pointerId);
+  railDrag = { pointer: e.pointerId, row };
+  row.classList.add('moving');
+};
+railList.onpointermove = e => {
+  if (railDrag?.pointer !== e.pointerId) return;
+  const {row} = railDrag;
+  const before = [...railList.children].find(el => {
+    const r = el.getBoundingClientRect();
+    return el !== row && e.clientY < r.top + r.height / 2;
+  }) || null;
+  if (row.nextElementSibling !== before) railList.insertBefore(row,before);
+};
+railList.onpointerup = e => {
+  if (railDrag?.pointer !== e.pointerId) return;
+  const {row} = railDrag;
+  railDrag = null;
+  row.classList.remove('moving');
+  moveRailItem(row.dataset.railId,[...railList.children].indexOf(row));
+};
+railList.onlostpointercapture = railList.onpointercancel = e => {
+  if (railDrag?.pointer === e.pointerId) renderRailEditor();
+};
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && railDrag) renderRailEditor(); });
+applyRailOrder();
 function syncModuleSection() {
   const sec = document.getElementById('moduleSection');
   if (!sec) return;
   sec.style.display = moduleData.length ? '' : 'none';
 }
 function registerModulePages(modules) {
-  const list = Array.isArray(modules) ? modules.filter(m => m && m.id) : [];
+  const list = Array.isArray(modules) ? modules.filter(hasModulePage) : [];
   if (list.length) {
     const rail = document.querySelector('.rail');
     const main = document.querySelector('.main');
@@ -98,7 +378,7 @@ function registerModulePages(modules) {
       const nav = document.createElement('button');
       nav.className = 'nav';
       nav.dataset.page = key;
-      nav.innerHTML = MODULE_NAV_ICON + '<span></span>';
+      nav.innerHTML = (id === 'translation' ? TRANSLATE_ICON : MODULE_NAV_ICON) + '<span></span>';
       nav.querySelector('span').textContent = m.name || id;
       nav.addEventListener('click', () => go(key));
       rail.appendChild(nav);
@@ -107,8 +387,10 @@ function registerModulePages(modules) {
       page.id = 'page-' + key;
       page.dataset.modId = id;
       main.appendChild(page);
-      modulePages.set(id, { nav, page });
+      if (IS_HOST && officialViews.has(id)) officialTemplate(id).catch(() => {});
+      modulePages.set(id, { nav, page, rank: Number(m.navOrder) || 0 });
     });
+    applyRailOrder();
   }
   syncModuleSection();
 }
@@ -119,6 +401,8 @@ function removeModulePages(id) {
     if (rec.nav.parentNode) rec.nav.parentNode.removeChild(rec.nav);
     if (rec.page.parentNode) rec.page.parentNode.removeChild(rec.page);
     modulePages.delete(key);
+    forgetPage('mod-' + key);
+    applyRailOrder();
     if (currentPage === 'mod-' + key) go('settings');
   }
   syncModuleSection();
@@ -156,6 +440,7 @@ const MODULE_ERROR_LABELS = {
   bad_request: '请求参数无效或模块接口版本不匹配',
   module_not_found: '模块清单中不存在该模块',
   module_not_installed: '模块尚未安装',
+  module_busy: '这个模块正在处理其他操作，请稍后重试',
   already_installed: '模块已安装',
   install_failed: '安装失败或下载源不可用',
   update_failed: '更新失败',
@@ -163,16 +448,23 @@ const MODULE_ERROR_LABELS = {
   insufficient_space: '磁盘空间不足',
   source_untrusted: '下载源不受信任',
   module_start_failed: '模块启动失败',
+  module_stop_failed: '模块未能停止，已取消操作',
+  module_reverify: '缺少有效签名记录，请更新或重新安装官方模块后再启用',
+  registry_unconfigured: '官方模块仓库尚未开放',
   module_init_failed: '模块初始化失败',
   module_health_failed: '模块健康检查未通过',
   module_crashed: '模块运行崩溃',
   module_timeout: '模块响应超时'
 };
-const moduleBusy = {};
+const moduleBusy = Object.create(null);
+let moduleCatalog = new Map();
+let catalogPending = null;
+const failedUpdates = new Map();
 let moduleUninstallArmed = null;
 let moduleUninstallTimer = 0;
 let moduleRefreshSeq = 0;
 const MODULE_ICONS = {
+  translate: TRANSLATE_ICON,
   gamepad: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r="1"/><circle cx="18.5" cy="13.5" r="1"/></svg>',
   palette: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.6-.3-1-.3-1.6 0-.8.7-1.4 1.5-1.4H17a4 4 0 0 0 4-4c0-4.4-4-8.2-9-9.2z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="8" r="1"/><circle cx="15" cy="8.5" r="1"/></svg>',
   sync: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.3 4.9"/><path d="M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3v4.2h-4.2"/><path d="M5.5 21v-4.2h4.2"/></svg>',
@@ -185,17 +477,17 @@ function moduleActions(m) {
   if (st === 'not_installed') return [{ act: 'install', label: '安装', primary: true }];
   if (st === 'install_failed' || st === 'update_failed') return [{ act: 'retry', label: '重试', primary: true }, { act: 'uninstall', label: '卸载', primary: false }];
   if (st === 'incompatible') return [{ act: 'uninstall', label: '卸载', primary: false }];
-  if (st === 'installed' && m.error) return [{ act: 'retry', label: '重试', primary: true }, { act: 'uninstall', label: '卸载', primary: false }];
+  if (st === 'installed' && m.error && !m.updateAvailable) return [{ act: 'retry', label: '重试', primary: true }, { act: 'uninstall', label: '卸载', primary: false }];
   if (st === 'installed' || st === 'disabled') {
     const acts = [];
-    if (m.updateAvailable) acts.push({ act: 'update', label: '更新', primary: true });
+    if (m.updateAvailable) acts.push({ act: 'update', label: failedUpdates.get(m.id) === m.latestVersion ? '重试更新' : '更新', primary: true });
     acts.push({ act: 'enable', label: '启用', primary: !m.updateAvailable });
     acts.push({ act: 'uninstall', label: '卸载', primary: false });
     return acts;
   }
   if (st === 'enabled') {
     const acts = [];
-    if (m.updateAvailable) acts.push({ act: 'update', label: '更新', primary: true });
+    if (m.updateAvailable) acts.push({ act: 'update', label: failedUpdates.get(m.id) === m.latestVersion ? '重试更新' : '更新', primary: true });
     acts.push({ act: 'disable', label: '停用', primary: false });
     acts.push({ act: 'uninstall', label: '卸载', primary: false });
     return acts;
@@ -346,8 +638,8 @@ function moduleById(id) {
   return moduleData.find(m => String(m.id) === String(id));
 }
 function syncModulePages(list) {
-  const enabled = {};
-  (list || []).forEach(m => { if (m && m.id && m.state === 'enabled') enabled[String(m.id)] = m; });
+  const enabled = Object.create(null);
+  (list || []).forEach(m => { if (hasModulePage(m)) enabled[String(m.id)] = m; });
   const gone = [];
   modulePages.forEach((rec, id) => { if (!enabled[id]) gone.push(id); });
   gone.forEach(id => removeModulePages(id));
@@ -359,22 +651,54 @@ function modulesAllowed() {
   const s = hostState && hostState.settings;
   return !(s && s.modulesEnabled === false);
 }
-function refreshModules() {
+function mergeCatalog(local) {
+  const rows = new Map(local.map(m => [m.id, { ...m }]));
+  for (const [id, entry] of moduleCatalog) {
+    const m = rows.get(id);
+    if (m) {
+      m.description = entry.description;
+      m.size = entry.size;
+      m.latestVersion = entry.latestVersion;
+      m.updateAvailable = entry.updateAvailable === true && m.version === entry.installedVersion && m.state !== 'install_failed';
+    } else {
+      rows.set(id, { id, name: entry.name, description: entry.description, size: entry.size, icon: entry.icon, version: entry.latestVersion, state: 'not_installed' });
+    }
+  }
+  for (const m of moduleData) {
+    if (moduleBusy[m.id]) rows.set(m.id, m);
+  }
+  return [...rows.values()];
+}
+function checkModuleCatalog() {
+  if (catalogPending) return catalogPending;
+  catalogPending = callHost('module.checkUpdate').then(r => {
+    if (!modulesAllowed() || !r || r.error || !Array.isArray(r.modules)) return;
+    moduleCatalog = new Map(r.modules.filter(m => m && m.id && m.latestVersion).map(m => [m.id, m]));
+    return refreshModules();
+  }).catch(() => {}).finally(() => { catalogPending = null; });
+  return catalogPending;
+}
+function refreshModules(discover = false) {
   if (!IS_HOST) return Promise.resolve();
+  const seq = ++moduleRefreshSeq;
   if (!modulesAllowed()) {
+    moduleCatalog.clear();
+    syncModulePages([]);
     renderModuleSection([]);
     return Promise.resolve();
   }
-  const seq = ++moduleRefreshSeq;
   return callHost('module.list').then(r => {
     if (seq !== moduleRefreshSeq) return;
-    const list = r && Array.isArray(r.modules) ? r.modules : [];
+    if (r && r.warning) {
+      toast(r.warning);
+      return;
+    }
+    if (!r || !Array.isArray(r.modules)) return;
+    const list = mergeCatalog(r.modules);
     syncModulePages(list);
     renderModuleSection(list);
-  }).catch(() => {
-    if (seq !== moduleRefreshSeq) return;
-    renderModuleSection([]);
-  });
+    if (discover) return checkModuleCatalog();
+  }).catch(() => {});
 }
 function rerenderModulesKeepFocus() {
   const ae = document.activeElement;
@@ -405,6 +729,7 @@ function handleModuleStateEvent(d) {
   if ('error' in d) m.error = d.error || '';
   else m.error = '';
   if (d.runtimeState !== undefined) m.runtimeState = d.runtimeState;
+  if (m.state === 'enabled' && d.runtimeState === 'running') refreshModules();
   if (m.state === 'not_installed') delete m.runtimeState;
   syncModulePages(moduleData);
   rerenderModulesKeepFocus();
@@ -444,6 +769,8 @@ function handleModuleAction(id, act) {
   req.then(res => {
     const ok = res && res.ok !== false;
     const detail = moduleErrLabel(res);
+    if (act === 'update' && !ok) failedUpdates.set(id, m.latestVersion);
+    if (ok && (act === 'update' || act === 'uninstall' || act === 'install')) failedUpdates.delete(id);
     if (act === 'install' || (act === 'retry' && prevState === 'install_failed')) toast(ok ? (name + ' 安装完成') : ('安装失败：' + detail));
     else if (act === 'update' || (act === 'retry' && prevState === 'update_failed')) toast(ok ? (name + ' 更新完成') : ('更新失败：' + detail));
     else if (act === 'uninstall') toast(ok ? (name + ' 已卸载') : ('卸载失败：' + detail));
@@ -486,79 +813,309 @@ function closeMask(id) {
   const el = document.getElementById(id);
   if (!el) return;
   const was = el.classList.contains('show');
+  if (id === 'cropMask' && document.getElementById('cropApply').disabled) return;
   el.classList.remove('show');
   if (!was) return;
+  if (id === 'announceMask') seeNotice();
+  queueMicrotask(presentNotices);
+  if (id === 'cropMask') clearCrop();
   const back = maskFocusBack.get(id);
   maskFocusBack.delete(id);
   if (back && document.contains(back)) { try { back.focus(); } catch (e) { } }
 }
 
 document.getElementById('helpBtn').addEventListener('click', () => openMask('helpMask'));
+const linkDialog = document.getElementById('linkConfirm');
+const linkTargets = {
+  feedbackBtn: ['反馈', 'https://github.com/Heyue-org/web/issues'],
+  ideasBtn: ['新功能投票', 'https://github.com/Cintser/HeyueGal.Toolbox/discussions/categories/新功能投票-ideas']
+};
+let pendingLink = null;
+for (const [id, [title, url]] of Object.entries(linkTargets)) {
+  document.getElementById(id).addEventListener('click', () => {
+    if (linkDialog.open) return;
+    document.getElementById('linkTitle').textContent = title;
+    document.getElementById('linkQuestion').textContent = '是否要打开' + title + '网页？';
+    pendingLink = url;
+    linkDialog.showModal();
+  });
+}
+function closeLinkDialog() {
+  pendingLink = null;
+  linkDialog.close();
+}
+document.getElementById('linkCancel').addEventListener('click', closeLinkDialog);
+linkDialog.addEventListener('cancel', () => { pendingLink = null; });
+linkDialog.addEventListener('click', e => {
+  if (e.target !== linkDialog) return;
+  const r = linkDialog.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeLinkDialog();
+});
+document.getElementById('linkOpen').addEventListener('click', () => {
+  if (!linkDialog.open || !pendingLink) return;
+  const url = pendingLink;
+  closeLinkDialog();
+  window.open(url, '_blank', 'noopener,noreferrer');
+});
 document.getElementById('joinGroupBtn').addEventListener('click', e => { e.stopPropagation(); closeMask('helpMask'); openMask('groupMask'); });
-document.getElementById('guideBtn').addEventListener('click', e => { e.stopPropagation(); closeMask('helpMask'); openMask('guideMask'); });
-document.getElementById('guideClose').addEventListener('click', () => closeMask('guideMask'));
-document.getElementById('guideMask').addEventListener('click', e => { if (e.target.id === 'guideMask') closeMask('guideMask'); });
 document.getElementById('groupMask').addEventListener('click', e => { if (e.target.id === 'groupMask') closeMask('groupMask'); });
 document.getElementById('helpMask').addEventListener('click', e => { if (e.target.id === 'helpMask') closeMask('helpMask'); });
-document.getElementById('announceMask').addEventListener('click', e => { if (e.target.id === 'announceMask') closeMask('announceMask'); });
-document.getElementById('annClose').addEventListener('click', () => {
-  const title = document.getElementById('annTitle');
-  const id = title && title.dataset ? title.dataset.annId : '';
-  if (id) { try { localStorage.setItem('hy_announce_seen_id', id); } catch (e) { } }
-  closeMask('announceMask');
+// History and dismissal are per announcement ID. A new ID is a new notice.
+function readNoticeList(key) {
+  try { const v = JSON.parse(localStorage.getItem(key)); return Array.isArray(v) ? v : []; }
+  catch { return []; }
+}
+const seenNotices = new Set(readNoticeList('hy_notice_seen'));
+try { const old = localStorage.getItem('hy_announce_seen_id'); if (old) seenNotices.add(old); } catch {}
+const notices = {
+  history: readNoticeList('hy_notice_history').filter(a => a?.id && a?.title),
+  pending: [], current: null, automatic: false, offline: false, fetching: null, manual: false
+};
+const ann = Object.fromEntries(['annTitle','annMeta','annBody','annNever','annOpt','annHint','annClose','annList','noticeBtn']
+  .map(id => [id,document.getElementById(id)]));
+function seeNotice() {
+  const item = notices.current;
+  if (!item) return;
+  if (item.mode !== 'confirm' || ann.annNever.checked) {
+    seenNotices.add(item.id);
+    try { localStorage.setItem('hy_notice_seen',JSON.stringify([...seenNotices])); }
+    catch { toast('公告偏好未保存，重启后可能再次提醒'); }
+  }
+  notices.pending = notices.pending.filter(a => a.id !== item.id);
+  ann.noticeBtn.classList.toggle('has-new',notices.pending.length > 0);
+  notices.current = null;
+}
+function displayNotice(item,automatic) {
+  notices.current = item || null;
+  notices.automatic = automatic;
+  const repeat = item?.mode === 'confirm';
+  const seen = item && seenNotices.has(item.id);
+  ann.annTitle.textContent = item?.title || (notices.offline ? '暂时无法获取公告' : '暂无公告');
+  ann.annMeta.textContent = [item?.level === 'warn' ? '重要通知' : '',item?.publishedAt,
+    notices.offline && item ? '离线记录' : ''].filter(Boolean).join(' · ');
+  ann.annBody.textContent = item ? item.body || '' : (notices.offline ? '请检查网络，稍后点击铃铛重试。' : '有新公告时会在这里显示。');
+  ann.annBody.scrollTop = 0;
+  ann.annOpt.hidden = !repeat || !!seen;
+  ann.annNever.checked = false;
+  ann.annHint.hidden = !ann.annOpt.hidden;
+  ann.annHint.textContent = !item ? '' : seen ? '这条公告已关闭提醒' : '关闭后可从铃铛回看';
+  ann.annClose.textContent = automatic && notices.pending.length > 1 ? '下一条' : '知道了';
+  ann.annList.hidden = automatic || notices.history.length < 2;
+  ann.annList.replaceChildren(...notices.history.map(a => new Option(a.title,a.id)));
+  if (item) ann.annList.value = item.id;
+  openMask('announceMask');
+}
+function presentNotices() {
+  if (!notices.pending.length || document.querySelector('.mask.show')) return;
+  displayNotice(notices.pending[0],true);
+}
+async function loadAnnouncement(manual=false) {
+  if (manual) notices.manual = true;
+  if (notices.fetching) return notices.fetching;
+  ann.noticeBtn.setAttribute('aria-busy','true');
+  notices.fetching = (async () => {
+    const data = await callHost('announce.get').catch(() => null);
+    const items = Array.isArray(data?.items) ? data.items : null;
+    notices.offline = !items;
+    if (items) {
+      notices.history = items.slice(0,30);
+      try { localStorage.setItem('hy_notice_history',JSON.stringify(notices.history)); } catch {}
+    }
+    if (!notices.manual) {
+      const incoming = items || [];
+      notices.pending = incoming.filter(a => !seenNotices.has(a.id) && notices.current?.id !== a.id);
+      ann.noticeBtn.classList.toggle('has-new',notices.pending.length > 0);
+      presentNotices();
+    } else if (!document.querySelector('.mask.show')) {
+      displayNotice(notices.history[0],false);
+    }
+  })().finally(() => {
+    notices.manual = false;
+    notices.fetching = null;
+    ann.noticeBtn.removeAttribute('aria-busy');
+  });
+  return notices.fetching;
+}
+ann.noticeBtn.addEventListener('click', () => loadAnnouncement(true));
+ann.annList.addEventListener('change', () => {
+  const next = notices.history.find(a => a.id === ann.annList.value);
+  if (next) { seeNotice(); displayNotice(next,false); }
 });
+document.getElementById('announceMask').addEventListener('click', e => {
+  if (e.target.id === 'announceMask') closeMask('announceMask');
+});
+ann.annClose.addEventListener('click', () => closeMask('announceMask'));
+
 
 const updPop = document.getElementById('updatePop');
-let updateInfo = null;
-let updateChecked = false;
-
-document.getElementById('updateBtn').addEventListener('click', async e => {
-  e.stopPropagation();
-  if (!updateChecked && IS_HOST) {
-    await runUpdateCheck(true);
-    if (!updateInfo) return;
-  }
-  updPop.classList.toggle('show');
-});
-document.addEventListener('click', e => { if (!updPop.contains(e.target)) updPop.classList.remove('show'); });
-document.getElementById('laterBtn').addEventListener('click', () => updPop.classList.remove('show'));
-document.getElementById('nowBtn').addEventListener('click', () => {
-  updPop.classList.remove('show');
-  if (IS_HOST) {
-    if (updateInfo && updateInfo.url) callHost('update.download', { url: updateInfo.url }).catch(() => {});
-    else toast('没有可用的更新地址');
-  } else {
-    toast('已开始下载 v0.2.0（演示）');
-  }
-});
-document.getElementById('checkBtn').addEventListener('click', async () => {
-  if (IS_HOST) { await runUpdateCheck(false); return; }
-  toast('正在检查更新…');
-  setTimeout(() => updPop.classList.add('show'), 600);
-});
-
-async function runUpdateCheck(silent) {
-  try {
-    const r = await callHost('update.check');
-    updateChecked = true;
-    const dot = document.getElementById('udot');
-    if (r && r.latest) {
-      updateInfo = r;
-      if (dot) dot.style.display = 'block';
-      updPop.querySelector('.ver-tag').textContent = r.latest;
-      updPop.querySelector('p').textContent = (r.notes || '发现新版本').split('\n').slice(0, 2).join(' ');
-      updPop.classList.add('show');
-    } else {
-      updateInfo = null;
-      if (dot) dot.style.display = 'none';
-      if (!silent) toast(r && r.error ? '检查更新失败：' + r.error : '当前已是最新版本');
-    }
-  } catch (e) {
-    if (!silent) toast('检查更新失败：' + e.message);
-  }
+const upd = Object.fromEntries(['updateMode','modeHint','updateStatus','checkBtn','installBtn','nowBtn','laterBtn','updateTitle','updateMessage','udot','updateBtn'].map(id=>[id,document.getElementById(id)]));
+let mode = 'off', pendingUpdate = null, updating = false, onUpdateConfirm = null, statusSequence = 0;
+function showUpdateMode(value) {
+  mode = ['ask','auto'].includes(value) ? value : 'off';
+  upd.updateMode.value = mode;
+  upd.modeHint.textContent = { off:'手动检查更新，确认后下载并安装', ask:'启动时下载新版，安装前由你确认', auto:'启动时下载，空闲时自动安装并重启' }[mode];
 }
+upd.updateMode.addEventListener('change', async () => {
+  const selected = upd.updateMode.value;
+  upd.updateMode.disabled = true;
+  try {
+    if (IS_HOST) await callHost('settings.save',{ updateMode:selected });
+    showUpdateMode(selected);
+    toast(selected==='off' ? '已关闭自动更新' : '已保存，下次启动时生效');
+  } catch { showUpdateMode(mode); toast('更新模式未保存'); }
+  finally { upd.updateMode.disabled = false; }
+});
+function hideUpdate() { updPop.classList.remove('show'); onUpdateConfirm = null; }
+function askUpdate(title,tag,text,button,confirm) {
+  upd.updateTitle.textContent = title;
+  updPop.querySelector('.ver-tag').textContent = tag;
+  upd.updateMessage.textContent = text;
+  upd.nowBtn.textContent = button;
+  onUpdateConfirm = confirm;
+  updPop.classList.add('show');
+  upd.laterBtn.focus({preventScroll:true});
+}
+function showPending(r) {
+  pendingUpdate = r?.local ? r : null;
+  upd.installBtn.hidden = !pendingUpdate;
+  upd.udot.style.display = r?.latest || pendingUpdate ? 'block' : 'none';
+  upd.updateStatus.textContent = pendingUpdate ?
+    (r.failed ? '上次安装未完成 · ' : '已下载 ') + r.local + (r.error ? ' · 未能核对最新版' : r.stale ? ' · 最新版为 '+r.latest : ' · 等待安装') :
+    (r?.error || '从 GitHub Releases 获取版本信息');
+}
+async function refreshPending() {
+  if (!IS_HOST || updating) return;
+  const seq = ++statusSequence;
+  upd.installBtn.disabled = true;
+  try {
+    const status = await callHost('update.pending');
+    if (seq===statusSequence) showPending(status);
+  } catch { if (seq===statusSequence) upd.updateStatus.textContent='未能读取待安装版本'; }
+  finally { if (seq===statusSequence) upd.installBtn.disabled=false; }
+}
+async function updateJob(fn) {
+  if (updating) return;
+  ++statusSequence;
+  updating = upd.checkBtn.disabled = upd.installBtn.disabled = true;
+  try { await fn(); }
+  catch(e) {
+    const message = (e.message || '更新失败').slice(0,135);
+    upd.updateStatus.textContent = message;
+    toast(message);
+    if (pendingUpdate) upd.installBtn.hidden = false;
+  }
+  finally { updating = upd.checkBtn.disabled = upd.installBtn.disabled = false; }
+}
+function stalePrompt(r) {
+  askUpdate('安装旧版本',r.local,'此数据包版本已过时，是否继续安装？最新版本为 '+r.latest+'。','继续安装',()=>updateJob(()=>installUpdate(r,r.latest)));
+}
+function updateBusy() {
+  return running || anState.running || currentPage.startsWith('mod-') || Object.values(moduleBusy).some(Boolean) ||
+    [...hostTasks.values()].some(t=>t.status==='running') || !!document.querySelector('.mask.show,dialog[open]');
+}
+async function installUpdate(r,acceptedLatest=null,automatic=false) {
+  if (r.stale && !acceptedLatest) { stalePrompt(r); return; }
+  if (updateBusy()) {
+    upd.updateStatus.textContent='已下载 '+r.local+'，当前操作结束后可在设置安装';
+    if (automatic && mode==='auto') setTimeout(()=>autoInstall(r),5000);
+    else toast(upd.updateStatus.textContent);
+    return;
+  }
+  upd.updateStatus.textContent='正在校验 '+r.local+'，安装完成后将自动重启…';
+  const result=await callHost('update.install',{tag:r.local,acceptedLatest,automatic:automatic?'auto':null});
+  if (result.stale) { showPending(result); stalePrompt(result); }
+}
+function autoInstall(r) {
+  if (mode!=='auto' || pendingUpdate!==r) return;
+  if (updating) { setTimeout(()=>autoInstall(r),2000); return; }
+  updateJob(()=>installUpdate(r,null,true));
+}
+async function getAndInstall(tag,automatic) {
+  upd.updateStatus.textContent='正在下载 '+tag+'…';
+  const local = await callHost('update.download',{tag});
+  const r={local,latest:local};
+  showPending(r);
+  if (automatic && mode==='off') return;
+  if (automatic && mode==='ask') {
+    askUpdate('更新已下载',local,'安装完成后将重启工具箱。现在安装吗？','立即安装',()=>updateJob(()=>installUpdate(r)));
+    return;
+  }
+  await installUpdate(r,null,automatic);
+}
+async function runUpdateCheck(automatic=false) {
+  if (!IS_HOST) { toast('请在桌面程序中检查更新'); return; }
+  if (automatic && mode==='off') return;
+  await updateJob(async()=>{
+    upd.updateStatus.textContent='正在检查更新…';
+    const r=await callHost('update.check');
+    showPending(r);
+    if (r.error) { if(!automatic) toast(r.error); return; }
+    if (!r.latest) { upd.updateStatus.textContent='当前已是最新版本'; if(!automatic) toast('当前已是最新版本'); return; }
+    if (automatic && (mode==='off' || r.failed)) return;
+    if (r.local===r.latest) {
+      if (automatic && mode==='auto') await installUpdate(r,null,true);
+      else askUpdate('更新已下载',r.local,'更新包已保存在本机。安装完成后将重启工具箱。','立即安装',()=>updateJob(()=>installUpdate(r)));
+      return;
+    }
+    if (automatic) { await getAndInstall(r.latest,true); return; }
+    upd.updateStatus.textContent='发现新版本 '+r.latest;
+    askUpdate('发现新版本',r.latest,'下载完成后将校验安装包，安装成功后自动重启工具箱。','立即下载并安装',()=>updateJob(()=>getAndInstall(r.latest,false)));
+  });
+}
+upd.installBtn.addEventListener('click',e=>{
+  e.stopPropagation();
+  if(pendingUpdate?.stale) stalePrompt(pendingUpdate);
+  else if(pendingUpdate) updateJob(()=>installUpdate(pendingUpdate));
+});
+upd.checkBtn.addEventListener('click',()=>runUpdateCheck());
+upd.updateBtn.addEventListener('click',e=>{
+  e.stopPropagation();
+  if(updPop.classList.contains('show')) hideUpdate(); else runUpdateCheck();
+});
+document.addEventListener('click',e=>{ if(!updPop.contains(e.target)) hideUpdate(); });
+upd.laterBtn.addEventListener('click',hideUpdate);
+upd.nowBtn.addEventListener('click',()=>{ const act=onUpdateConfirm; hideUpdate(); if(act) act(); });
 
-document.querySelectorAll('[data-toggle]').forEach(t => t.addEventListener('click', () => t.classList.toggle('on')));
+const savedSwitch=document.getElementById('allowSaved');
+const rememberCheck=document.getElementById('rememberChk');
+const savedPasswordBtn=document.getElementById('useSaved');
+function showSavedSwitch(value){
+  savedSwitch.classList.toggle('on',!!value);
+  savedSwitch.setAttribute('aria-checked',String(!!value));
+  if(!value) document.getElementById('rememberControls').hidden=true;
+}
+savedSwitch.addEventListener('click',async()=>{
+  savedSwitch.disabled=true;
+  const next=!savedSwitch.classList.contains('on');
+  try{await callHost('settings.save',{rememberPassword:next});showSavedSwitch(next);}
+  catch{toast('密码设置未保存');}
+  finally{savedSwitch.disabled=false;}
+});
+let clearDeadline=0;
+document.getElementById('clearSaved').addEventListener('click',async function(){
+  if(Date.now()>clearDeadline){
+    clearDeadline=Date.now()+3500;
+    this.textContent='再点一次确认清除';
+    setTimeout(()=>{if(Date.now()>=clearDeadline)this.textContent='清除已存密码';},3550);
+    return;
+  }
+  clearDeadline=0;this.disabled=true;
+  try{await callHost('password.clear');savedPasswordBtn.hidden=true;toast('已清除保存的密码');}
+  catch{toast('清除失败，请检查目录权限');}
+  finally{this.disabled=false;this.textContent='清除已存密码';}
+});
+const autoWikiButton=document.getElementById('autoWiki');
+function showAutoWiki(value){
+  autoWikiButton.classList.toggle('on',!!value);
+  autoWikiButton.setAttribute('aria-checked',String(!!value));
+}
+autoWikiButton.addEventListener('click',async()=>{
+  const next=!autoWikiButton.classList.contains('on');
+  autoWikiButton.disabled=true;
+  try { if(IS_HOST) await callHost('settings.save',{autoSyncWiki:next}); showAutoWiki(next); }
+  catch { toast('未能保存同步设置'); }
+  finally { autoWikiButton.disabled=false; }
+});
 
 const customBg = { url: '', fx: 0, fy: 0, zoom: 1 };
 const customImg = document.getElementById('customImg');
@@ -567,38 +1124,49 @@ const themeCards = [...document.querySelectorAll('.theme-card')];
 
 function positionCustom() {
   if (!customBg.url) return;
-  const W = win.clientWidth, H = win.clientHeight;
-  const maxX = Math.max(0, (W * customBg.zoom - W) / 2);
-  const maxY = Math.max(0, (H * customBg.zoom - H) / 2);
-  const px = Math.max(-maxX, Math.min(maxX, customBg.fx * W));
-  const py = Math.max(-maxY, Math.min(maxY, customBg.fy * H));
-  customImg.style.transform = 'translate(' + px + 'px,' + py + 'px) scale(' + customBg.zoom + ')';
+  // Percentage offsets resolve against the image box in the same layout pass,
+  // including fractional DPI. No resize listener or second-frame correction.
+  const limit = Math.max(0, (customBg.zoom - 1) / 2);
+  const offset = value => 100 * Math.max(-limit, Math.min(limit, value)) + '%';
+  customImg.style.transform = `translate(${offset(customBg.fx)},${offset(customBg.fy)}) scale(${customBg.zoom})`;
 }
 function setTheme(name) {
   root.setAttribute('data-theme', name);
   themeCards.forEach(c => c.classList.toggle('active', c.dataset.theme === name));
   if (name === 'custom') {
-    customImg.src = customBg.url;
-    requestAnimationFrame(positionCustom);
+    if (customImg.getAttribute('src') !== customBg.url) {
+      customImg.src = customBg.url;
+    }
+    positionCustom();
   }
 }
 themeCards.forEach(c => {
   if (c.dataset.theme && c.dataset.theme !== 'custom') c.addEventListener('click', () => {
     if (root.getAttribute('data-theme') !== c.dataset.theme) {
       setTheme(c.dataset.theme);
-      if (IS_HOST) callHost('settings.save', { theme: c.dataset.theme }).catch(() => {});
+      if (IS_HOST) callHost('settings.save', { theme: c.dataset.theme }).catch(() => toast('风格未保存，重启后会恢复原设置。'));
       const names = { night: '夜色 · 提亮', yin: '合月紫', day: '昼白' };
       toast('已切换风格：' + names[c.dataset.theme]);
     }
   });
 });
-window.addEventListener('resize', () => { if (root.getAttribute('data-theme') === 'custom') positionCustom(); });
 
-document.getElementById('customCard').addEventListener('click', e => {
-  if (e.target.id === 'swChange' || !customBg.url) { document.getElementById('filePick').click(); return; }
-  setTheme('custom');
-  if (IS_HOST) callHost('settings.save', { theme: 'custom' }).catch(() => {});
-  toast('已应用自定义背景');
+document.getElementById('customCard').addEventListener('click', async e => {
+  const card = e.currentTarget;
+  if (card.disabled) return;
+  card.disabled = true;
+  try {
+    if (e.target.id === 'swChange' || !customBg.url) {
+      if (!IS_HOST) { document.getElementById('filePick').click(); return; }
+      const url = await callHost('background.pick');
+      if (url) await showCrop(url);
+      return;
+    }
+    if (IS_HOST) await callHost('settings.save', { theme: 'custom' });
+    setTheme('custom');
+    toast('已应用自定义背景');
+  } catch (error) { toast(error.message || '未能应用背景，请重试。'); }
+  finally { card.disabled = false; }
 });
 document.getElementById('filePick').addEventListener('change', e => {
   const f = e.target.files && e.target.files[0];
@@ -619,30 +1187,60 @@ function clampCrop() {
   const maxY = Math.max(0, (H * cropState.zoom - H) / 2);
   cropState.tx = Math.max(-maxX, Math.min(maxX, cropState.tx));
   cropState.ty = Math.max(-maxY, Math.min(maxY, cropState.ty));
+  document.getElementById('cropPercent').textContent = '缩放 ' + Math.round(cropState.zoom * 100) + '%';
   cropImg.style.transform = 'translate(' + cropState.tx + 'px,' + cropState.ty + 'px) scale(' + cropState.zoom + ')';
 }
+async function showCrop(url) {
+  cropImg.src = url;
+  try { await cropImg.decode(); }
+  catch { cropImg.removeAttribute('src'); throw new Error('图片无法显示，请换一张图片。'); }
+  cropState = { tx: 0, ty: 0, zoom: 1, url };
+  cropZoom.value = '1';
+  openMask('cropMask');
+  clampCrop();
+}
 function openCrop(file) {
+  if (!file.size || file.size > 32 * 1024 * 1024) return toast('请选择不超过 32 MB 的非空图片。');
   const reader = new FileReader();
-  reader.onload = () => {
-    const url = reader.result;
-    cropState = { tx: 0, ty: 0, zoom: 1, url };
-    cropImg.src = url;
-    cropZoom.value = 1;
-    cropImg.style.transform = 'none';
-    openMask('cropMask');
-  };
+  reader.onload = () => showCrop(reader.result).catch(err => toast(err.message));
+  reader.onerror = () => toast('图片读取失败。');
   reader.readAsDataURL(file);
 }
-cropZoom.addEventListener('input', () => {
-  cropState.zoom = parseFloat(cropZoom.value);
-  clampCrop();
-});
+let cropFrameRequest = 0;
+function clearCrop() {
+  cancelAnimationFrame(cropFrameRequest);
+  cropFrameRequest = 0;
+  dragOn = false;
+  cropImg.removeAttribute('src');
+  cropState.url = '';
+}
+function zoomCrop(value, x=0, y=0) {
+  if (!Number.isFinite(value)) return;
+  cropZoom.value = String(Math.max(1,Math.min(3,value)));
+  const zoom = +cropZoom.value, ratio = zoom / cropState.zoom;
+  cropState.tx = x - (x - cropState.tx) * ratio;
+  cropState.ty = y - (y - cropState.ty) * ratio;
+  cropState.zoom = zoom;
+  if (!cropFrameRequest) cropFrameRequest = requestAnimationFrame(() => { cropFrameRequest = 0; clampCrop(); });
+}
+cropMask.addEventListener('wheel', e => {
+  if (!e.ctrlKey || !cropMask.classList.contains('show')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (cropZoom.disabled || !e.deltaY || !cropFrame.contains(e.target) && e.target !== cropZoom) return;
+  const rect = cropFrame.getBoundingClientRect();
+  const step = Math.max(-0.2, Math.min(0.2, e.deltaY * (e.deltaMode === 0 ? 0.001 : 0.04)));
+  zoomCrop(cropState.zoom - step, e.target === cropZoom ? 0 : e.clientX - rect.left - rect.width / 2,
+    e.target === cropZoom ? 0 : e.clientY - rect.top - rect.height / 2);
+}, { passive: false, capture: true });
+cropZoom.addEventListener('input', () => zoomCrop(+cropZoom.value));
 document.getElementById('cropReset').addEventListener('click', () => {
   cropState.tx = 0; cropState.ty = 0; cropState.zoom = 1;
   cropZoom.value = 1; clampCrop();
 });
 let dragOn = false, dragX = 0, dragY = 0;
 cropFrame.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
   dragOn = true; dragX = e.clientX; dragY = e.clientY;
   cropFrame.setPointerCapture(e.pointerId);
 });
@@ -655,24 +1253,47 @@ cropFrame.addEventListener('pointermove', e => {
 });
 ['pointerup', 'pointercancel'].forEach(ev => cropFrame.addEventListener(ev, () => { dragOn = false; }));
 document.getElementById('cropCancel').addEventListener('click', () => closeMask('cropMask'));
-document.getElementById('cropApply').addEventListener('click', () => {
-  customBg.url = cropState.url;
-  customBg.fx = cropState.tx / cropFrame.clientWidth;
-  customBg.fy = cropState.ty / cropFrame.clientHeight;
-  customBg.zoom = cropState.zoom;
-  customSw.classList.add('has');
-  customSw.style.backgroundImage = 'url("' + cropState.url + '")';
-  closeMask('cropMask');
-  setTheme('custom');
-  if (IS_HOST) callHost('settings.save', { theme: 'custom', customBg: cropState.url }).catch(() => {});
-  toast('已应用自定义背景');
+document.getElementById('cropApply').addEventListener('click', async e => {
+  const button = e.currentTarget;
+  if (!cropState.url || button.disabled || !cropFrame.clientWidth || !cropFrame.clientHeight) return;
+  clampCrop();
+  const next = {url:cropState.url,fx:cropState.tx/cropFrame.clientWidth,fy:cropState.ty/cropFrame.clientHeight,zoom:cropState.zoom};
+  button.disabled = true;
+  button.textContent = '保存中…';
+  cropFrame.inert = cropZoom.disabled = true;
+  try {
+    if (IS_HOST) await callHost('settings.save', {theme:'custom',customBg:next.url,bgOffsetX:next.fx,bgOffsetY:next.fy,bgZoom:next.zoom});
+    Object.assign(customBg, next);
+    customSw.classList.add('has');
+    customSw.style.backgroundImage = 'url("' + next.url + '")';
+    setTheme('custom');
+    button.disabled = false;
+    closeMask('cropMask');
+    toast('已应用自定义背景');
+  } catch { toast('背景未保存，原设置已保留。请检查磁盘空间或写入权限后重试。'); }
+  finally {
+    cropFrame.inert = cropZoom.disabled = button.disabled = false;
+    button.textContent = '应用为背景';
+  }
 });
 cropMask.addEventListener('click', e => { if (e.target.id === 'cropMask') closeMask('cropMask'); });
 
 const lookBg = document.getElementById('lookBg');
+const lookFont = document.getElementById('lookFont');
 const lookCard = document.getElementById('lookCard');
 const lookBlur = document.getElementById('lookBlur');
-function applyLookSettings(bg, card, blur) {
+function applyLookSettings(bg, card, blur, font = lookFont.value) {
+  font = Math.max(0, Math.min(100, Number.isFinite(+font) ? Math.round(+font) : 50));
+  const strength = 2 * Math.abs(font - 50);
+  root.style.setProperty('--font-target', font < 50 ? '#0a101c' : '#fff');
+  root.style.setProperty('--font-strength', strength + '%');
+  root.style.setProperty('--nav-strength', strength * .84 + '%');
+  root.style.setProperty('--ink-strength', strength * (font < 50 ? .14 : .30) + '%');
+  root.style.setProperty('--edge-color', font < 30 ? '#ffffffdc' : '#050b19df');
+  root.toggleAttribute('data-font-edge', strength >= 40);
+  lookFont.value = font;
+  lookFont.setAttribute('aria-valuetext', font + '%');
+  document.getElementById('lookFontVal').textContent = font + '%';
   bg = Math.max(0, Math.min(100, Number.isFinite(+bg) ? Math.round(+bg) : 38));
   card = Math.max(0, Math.min(100, Number.isFinite(+card) ? Math.round(+card) : 38));
   blur = Math.max(0, Math.min(100, Number.isFinite(+blur) ? Math.round(+blur) : 70));
@@ -684,11 +1305,11 @@ function applyLookSettings(bg, card, blur) {
   document.getElementById('lookCardVal').textContent = card + '%';
   document.getElementById('lookBlurVal').textContent = blur + '%';
 }
-function pushLookLive() { applyLookSettings(lookBg.value, lookCard.value, lookBlur.value); }
+function pushLookLive() { applyLookSettings(lookBg.value, lookCard.value, lookBlur.value, lookFont.value); }
 function saveLook() {
-  if (IS_HOST) callHost('settings.save', { bgBrightness: +lookBg.value, cardBrightness: +lookCard.value, cardBlur: +lookBlur.value }).catch(() => {});
+  if (IS_HOST) callHost('settings.save', { bgBrightness: +lookBg.value, fontBrightness: +lookFont.value, cardBrightness: +lookCard.value, cardBlur: +lookBlur.value }).catch(() => toast('外观调整未保存，请检查磁盘空间或写入权限。'));
 }
-[lookBg, lookCard, lookBlur].forEach(el => { el.addEventListener('input', pushLookLive); el.addEventListener('change', saveLook); });
+[lookBg, lookFont, lookCard, lookBlur].forEach(el => { el.addEventListener('input', pushLookLive); el.addEventListener('change', saveLook); });
 applyLookSettings(38, 38, 70);
 
 document.getElementById('lockToggle').addEventListener('click', function () {
@@ -698,38 +1319,39 @@ document.getElementById('lockToggle').addEventListener('click', function () {
     callHost('settings.save', { aspectLocked: locked }).catch(() => {});
   } else {
     win.classList.toggle('free', !locked);
-    setTimeout(() => { if (root.getAttribute('data-theme') === 'custom') positionCustom(); }, 360);
   }
 });
 
 const RESET_DEFAULTS = {
-  theme: 'night', aspectLocked: true, outputDir: '', rememberPassword: true, autoCheckUpdate: true, autoSyncWiki: true,
-  updateRepo: 'Cintser/HeyueGal.Toolbox', customBg: '', afterAction: '仅通知', bgBrightness: 38, cardBrightness: 38, cardBlur: 70
+  theme: 'night', aspectLocked: true, outputDir: '', rememberPassword:true, updateMode: 'off', autoSyncWiki: false,
+  updateRepo: 'Cintser/HeyueGal.Toolbox', customBg: '', afterAction: '仅通知', bgBrightness: 38, fontBrightness: 50, cardBrightness: 38, cardBlur: 70
 };
-function applyResetDefaults() {
+async function applyResetDefaults() {
   const d = RESET_DEFAULTS;
+  if (IS_HOST) {
+    if (doneSelect.disabled) return;
+    doneSelect.disabled = true;
+    try { await callHost('settings.save', d); }
+    catch { toast('未能保存默认设置，原设置已保留。'); return; }
+    finally { doneSelect.disabled = false; }
+  }
+  saveRailOrder([]);
   customBg.url = ''; customBg.fx = 0; customBg.fy = 0; customBg.zoom = 1;
   const sw = document.getElementById('customSw');
   if (sw) { sw.classList.remove('has'); sw.style.backgroundImage = ''; }
   const cimg = document.getElementById('customImg');
   if (cimg) cimg.removeAttribute('src');
   setTheme(d.theme);
-  applyLookSettings(d.bgBrightness, d.cardBrightness, d.cardBlur);
+  applyLookSettings(d.bgBrightness, d.cardBrightness, d.cardBlur, d.fontBrightness);
   outputDir = d.outputDir;
   updateDirUI();
-  document.getElementById('doneActionVal').textContent = d.afterAction;
+  showDoneAction(d.afterAction);
   document.getElementById('repoVal').textContent = d.updateRepo;
   document.getElementById('lockToggle').classList.toggle('on', d.aspectLocked);
   if (!IS_HOST) win.classList.toggle('free', !d.aspectLocked);
-  const tg = document.querySelectorAll('[data-toggle]');
-  if (tg[0]) tg[0].classList.toggle('on', d.rememberPassword);
-  if (tg[1]) tg[1].classList.toggle('on', d.autoCheckUpdate);
-  if (tg[2]) tg[2].classList.toggle('on', d.autoSyncWiki);
-  if (IS_HOST) callHost('settings.save', {
-    theme: d.theme, aspectLocked: d.aspectLocked, outputDir: d.outputDir, rememberPassword: d.rememberPassword,
-    autoCheckUpdate: d.autoCheckUpdate, autoSyncWiki: d.autoSyncWiki, updateRepo: d.updateRepo,
-    customBg: d.customBg, afterAction: d.afterAction, bgBrightness: d.bgBrightness, cardBrightness: d.cardBrightness, cardBlur: d.cardBlur
-  }).catch(() => { });
+  showUpdateMode(d.updateMode);
+  showAutoWiki(d.autoSyncWiki);
+  showSavedSwitch(d.rememberPassword);
   toast('已恢复默认设置');
 }
 let resetArmedAt = 0;
@@ -844,6 +1466,9 @@ function setStage(i, state, text, pct, log) {
 }
 
 let hostPwPending = false;
+let hostPwTask = '';
+let hostPwNode = 0;
+let hostPromptId = '';
 let hostPwFile = '';
 let hostPwLayer = '';
 let pwSubmitted = null;
@@ -878,10 +1503,15 @@ function pwFmtLabel(file, layer) {
   if (s.indexOf('ENC') >= 0) return 'ENC';
   return '未知格式';
 }
-function setPwHeader(file, layer) {
+function passwordNotice(node) {
+  if (node?.directoryVisible) return '已识别内部目录，提取加密文件需填写密码。';
+  if (node?.label?.startsWith('ENC')) return '文件内部已加密，暂无法识别内部目录，填写密码后继续识别。';
+  return '暂无法识别内部目录，请填写密码后继续识别。';
+}
+function setPwHeader(file, layer, node) {
   const chip = document.getElementById('pwChip');
   if (chip) chip.textContent = pwEncLabel(layer);
-  updPwSub((file || '当前文件') + ' · ' + pwFmtLabel(file, layer) + ' · 需要输入密码');
+  updPwSub((file || '当前文件') + ' · ' + pwFmtLabel(file, layer) + ' · ' + (node ? passwordNotice(node) : '请填写文件密码。'));
 }
 
 function askPasswordBrowser() {
@@ -939,20 +1569,38 @@ document.getElementById('pwOk').addEventListener('click', () => {
   }
   const v = input.value;
   hostPwPending = false;
-  pwSubmitted = { file: hostPwFile, layer: hostPwLayer };
+  pwSubmitted = { taskId: hostPwTask, file: hostPwFile, layer: hostPwLayer };
   closeMask('pwMask');
-  callHost('password.answer', { value: v }).catch(() => {});
+  const remember=rememberCheck.checked && !document.getElementById('rememberControls').hidden;
+  resetPwInput();
+  callHost('password.answer', { promptId:hostPromptId, value:v, remember }).catch(()=>toast('提交失败，请重新打开任务'));
+});
+savedPasswordBtn.addEventListener('click',()=>{
+  if (!hostPwPending || savedPasswordBtn.hidden) return;
+  hostPwPending=false;
+  closeMask('pwMask');resetPwInput();
+  callHost('password.answer',{promptId:hostPromptId,useSaved:true}).catch(()=>toast('请重新输入密码'));
 });
 function dismissPw() {
+  resetPwInput();
   if (hostPwPending) {
     hostPwPending = false;
     pwSubmitted = null;
     closeMask('pwMask');
-    callHost('password.answer', { value: null }).catch(() => {});
+    callHost('password.answer', { promptId: hostPromptId, value: null }).catch(() => {});
   } else {
     closeMask('pwMask');
   }
 }
+document.getElementById('pwLater').addEventListener('click', () => {
+  if (!hostPwPending || !hostPwNode || !hostPromptId) return;
+  resetPwInput();
+  closeMask('pwMask');
+  if (currentPage !== 'tasks') go('tasks');
+  const card = resourceCards.get(hostPwTask);
+  card?.querySelector('.rv-resume')?.focus({ preventScroll: true });
+  card?.scrollIntoView({ block: 'nearest' });
+});
 document.getElementById('pwCancel').addEventListener('click', dismissPw);
 document.getElementById('pwMask').addEventListener('click', e => { if (e.target.id === 'pwMask') dismissPw(); });
 document.getElementById('pwInput').addEventListener('keydown', e => {
@@ -1042,6 +1690,7 @@ document.getElementById('recPickWL').addEventListener('click', async () => {
 });
 document.getElementById('gpuStart').addEventListener('click', async () => {
   if (recBusy || !hostPwPath) return;
+  const promptId = hostPromptId;
   recBusy = true;
   const hint = document.getElementById('recHint');
   hint.style.color = 'var(--muted)';
@@ -1050,6 +1699,7 @@ document.getElementById('gpuStart').addEventListener('click', async () => {
   document.getElementById('recStop').style.display = '';
   try {
     const res = await callHost('pw.recover', { path: hostPwPath, options: { mode: 'gpu', wordlistPath: recWLPath } });
+    if (!hostPwPending || promptId !== hostPromptId) return;
     if (res && res.found) {
       hint.style.color = 'var(--ok)';
       hint.textContent = '已找到密码：' + res.password + '（' + res.message + '）';
@@ -1058,7 +1708,7 @@ document.getElementById('gpuStart').addEventListener('click', async () => {
       hostPwPending = false;
       closeMask('pwMask');
       closeMask('recMask');
-      callHost('password.answer', { value: res.password }).catch(() => { });
+      callHost('password.answer', { promptId, value: res.password }).catch(() => { });
     } else {
       hint.style.color = 'var(--err)';
       hint.textContent = (res && res.message) || '未找到密码';
@@ -1072,14 +1722,24 @@ document.getElementById('gpuStart').addEventListener('click', async () => {
     document.getElementById('recStop').style.display = 'none';
   }
 });
-const doneActions = ['仅通知', '完成后打开输出目录', '完成后无动作'];
-document.getElementById('doneActionBtn').addEventListener('click', () => {
-  const el = document.getElementById('doneActionVal');
-  let i = doneActions.indexOf(el.textContent);
-  if (i < 0) i = 0;
-  i = (i + 1) % doneActions.length;
-  el.textContent = doneActions[i];
-  if (IS_HOST) callHost('settings.save', { afterAction: doneActions[i] }).catch(() => { });
+const doneSelect = document.getElementById('doneAction');
+let savedAction = RESET_DEFAULTS.afterAction;
+function showDoneAction(value) {
+  doneSelect.value = value;
+  if (doneSelect.selectedIndex < 0) doneSelect.value = RESET_DEFAULTS.afterAction;
+  savedAction = doneSelect.value;
+}
+doneSelect.addEventListener('change', async () => {
+  const next = doneSelect.value;
+  const reset = document.getElementById('resetSettingsBtn');
+  doneSelect.disabled = reset.disabled = true;
+  try {
+    if (IS_HOST) await callHost('settings.save', { afterAction: next });
+    showDoneAction(next);
+  } catch {
+    showDoneAction(savedAction);
+    toast('完成后动作未能保存，已保留原选项。');
+  } finally { doneSelect.disabled = reset.disabled = false; }
 });
 function closeRecMask() {
   if (recBusy) callHost('pw.recoverCancel').catch(() => { });
@@ -1092,6 +1752,7 @@ document.getElementById('recStop').addEventListener('click', () => {
 });
 document.getElementById('recStart').addEventListener('click', async () => {
   if (recBusy || !hostPwPath) return;
+  const promptId = hostPromptId;
   let charset = '';
   document.querySelectorAll('#recMask [data-cbset]').forEach(i => {
     if (i.classList.contains('on') || (i.parentElement && i.parentElement.classList.contains('on'))) charset += i.dataset.cbset || '';
@@ -1123,6 +1784,7 @@ document.getElementById('recStart').addEventListener('click', async () => {
   document.getElementById('recStop').style.display = '';
   try {
     const res = await callHost('pw.recover', { path: hostPwPath, options });
+    if (!hostPwPending || promptId !== hostPromptId) return;
     if (res && res.found) {
       hint.style.color = 'var(--ok)';
       hint.textContent = '已找到密码：' + res.password + '（' + res.message + '）';
@@ -1131,7 +1793,7 @@ document.getElementById('recStart').addEventListener('click', async () => {
       hostPwPending = false;
       closeMask('pwMask');
       closeMask('recMask');
-      callHost('password.answer', { value: res.password }).catch(() => { });
+      callHost('password.answer', { promptId, value: res.password }).catch(() => { });
     } else {
       hint.style.color = 'var(--err)';
       hint.textContent = (res && res.message) || '未找到密码';
@@ -1146,16 +1808,32 @@ document.getElementById('recStart').addEventListener('click', async () => {
   }
 });
 function handleHostAskPassword(d) {
+  if (d.taskId && cancelPending.has(d.taskId)) return;
+  if (currentPage.startsWith('mod-')) go('tasks');
+  hostPwTask = d.taskId || '';
+  hostPwNode = d.nodeId || 0;
+  hostPromptId = d.promptId || '';
   hostPwPending = true;
+  rememberCheck.checked=false;
+  document.getElementById("rememberControls").hidden=!d.canRemember;
+  savedPasswordBtn.hidden=!d.hasSaved;
   hostPwPath = d.path || '';
   hostPwFile = d.file || '';
   hostPwLayer = d.layer || '';
-  const retry = !!(pwSubmitted && pwSubmitted.file === hostPwFile && pwSubmitted.layer === hostPwLayer);
+  const retry = !!(pwSubmitted && pwSubmitted.taskId === hostPwTask && pwSubmitted.file === hostPwFile && pwSubmitted.layer === hostPwLayer);
   pwSubmitted = null;
   const rb = document.getElementById('recoverBtn');
   if (rb) rb.style.display = d.path ? '' : 'none';
   document.getElementById('attempts').style.display = 'none';
-  setPwHeader(hostPwFile, hostPwLayer);
+  const task = hostTasks.get(hostPwTask);
+  const node = task?.layers?.find(n => n.nodeId === hostPwNode && n.waitingInput);
+  document.getElementById('pwLater').style.display = node && hostPromptId ? '' : 'none';
+  document.getElementById('pwInput').placeholder = '请输入当前层的密码';
+  if (node) {
+    resourcePicks.delete(hostPwTask);
+    refreshTaskCard(task);
+  }
+  setPwHeader(node?.file || hostPwFile, hostPwLayer, node);
   resetPwInput();
   const ph = document.getElementById('pwHint');
   if (ph) { ph.textContent = retry ? '密码不正确，请重新输入' : ''; ph.style.color = 'var(--err)'; }
@@ -1164,6 +1842,169 @@ function handleHostAskPassword(d) {
   setTimeout(() => document.getElementById('pwInput').focus(), 120);
 }
 
+const resourcePicks = new Map();
+const resourceCards = new Map();
+const resourceSwitch = document.getElementById('resourceView');
+let resourceMode = 'wall';
+try { if (localStorage.getItem('hy_resource_view') === 'tree') resourceMode = 'tree'; } catch {}
+function syncResourceSwitch() {
+  for (const button of resourceSwitch.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.view === resourceMode));
+}
+syncResourceSwitch();
+resourceSwitch.addEventListener('click', e => {
+  const mode = e.target.closest('button')?.dataset.view;
+  if (!['wall', 'tree'].includes(mode) || resourceMode === mode) return;
+  resourceMode = mode;
+  try { localStorage.setItem('hy_resource_view', mode); } catch {}
+  syncResourceSwitch();
+  for (const task of hostTasks.values()) refreshTaskCard(task);
+});
+function rvElement(parent, type, cls, text) {
+  const el = document.createElement(type);
+  if (cls) el.className = cls;
+  if (text != null) el.textContent = text;
+  parent.appendChild(el);
+  return el;
+}
+const rvFills = { wait: 0.18, ok: 0.24, locked: 0.32, blocked: 1 };
+const rvLabels = { wait: '识别中', ok: '已通过', locked: '加密 · 目录可见', blocked: '识别受阻' };
+function resourceIcon(state, password, wall, selected, stopped) {
+  const mark = state === 'known' ? '<path d="M-6 -8h8l4 4v12H-6zM2 -8v4h4M-3 0h6M-3 4h4"/>' : state === 'pending' ? '<circle r="5"/>' : state === 'limited' ? '<path d="M0 -7v8M0 6v1"/>' : state === 'ok' ? '<path d="M-8 0l5 5L8 -6"/>' : password ? '<rect x="-7" y="-1" width="14" height="10" rx="2"/><path d="M-4 -1v-4a4 4 0 0 1 8 0v4M0 3v2"/>' : state === 'blocked' ? '<path d="M0 -7V2M0 7v1"/>' : stopped ? '<path d="M-4 -6V6M4 -6V6"/>' : '<circle r="8"/><path d="M0 -4V0l3 2"/>';
+  const badge = '<g stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none">' + mark + '</g>';
+  if (!wall) return '<svg aria-hidden="true" viewBox="-13 -13 26 26">' + badge + '</svg>';
+  const solid = state === 'blocked';
+  return `<svg viewBox="-54 -59 108 118" aria-hidden="true"><g transform="skewY(19)">
+    <path d="M-40 -36l6 -5h78l-6 5zM38 -36l6 -5v73l-6 5z" fill="currentColor" fill-opacity="${solid ? 1 : .45}" stroke="currentColor"/>
+    <rect x="-40" y="-36" width="78" height="73" rx="3" fill="currentColor" fill-opacity="${rvFills[state] ?? .18}" stroke="currentColor" stroke-width="1.4"/>
+    <path d="M-40 -18h78M-40 0h78M-40 18h78M-16 -36v18M20 -36v18M-29 -18V0M8 -18V0M-16 0v18M20 0v18M-29 18v19M8 18v19" fill="none" stroke="${solid ? 'var(--panel)' : 'currentColor'}" opacity=".35"/>
+    ${selected ? '<path d="M-45 -30v-11h11M38 -46h11v11M49 26v11H38M-45 31v11h11" stroke="var(--text)" stroke-width="1.4" fill="none"/>' : ''}
+    ${state === 'wait' && !stopped ? '<path class="rv-scan" d="M-38 0H36" stroke="currentColor" stroke-width="2"/>' : ''}
+    <circle r="15" fill="var(--panel)" stroke="currentColor" stroke-width="1.4"/>${badge}</g></svg>`;
+}
+function renderResourceView(t, preview = null) {
+  const viewMode = preview?.mode || resourceMode;
+  const root = document.createElement('section');
+  root.className = 'rv';
+  root.setAttribute('aria-label', '资源透视');
+  if (preview) root.setAttribute('aria-label', '文件结构预览');
+  const stopped = t.status === 'failed' && t.error === '已取消';
+  const list = t.layers?.length ? t.layers : [{ nodeId: 0, label: '文件识别', file: t.file, state: t.status === 'done' ? 'done' : 'run', detail: t.status === 'running' ? '正在分析文件头' : t.error || '处理结束' }];
+  const byId = new Map();
+  const nodes = list.map((layer, i) => {
+    const id = layer.nodeId ?? i + 1;
+    const parent = byId.get(layer.parentId);
+    const waiting = t.status === 'running' && !!layer.waitingInput;
+    const state = preview ? layer.tone : layer.state === 'done' ? 'ok' : stopped ? 'wait' : waiting ? (layer.directoryVisible ? 'locked' : 'blocked') : layer.state === 'fail' || t.status === 'failed' ? 'blocked' : 'wait';
+    const title = preview ? layer.mark : stopped && state === 'wait' ? '已取消' : rvLabels[state];
+    const node = { id, parent, children: [], layer, state, title, waiting, depth: parent ? parent.depth + 1 : 1 };
+    byId.set(id, node);
+    if (parent) parent.children.push(node);
+    return node;
+  });
+  const active = nodes[nodes.length - 1];
+  const chosen = preview ? preview.chosen : resourcePicks.get(t.id);
+  const pick = byId.get(chosen?.id) || active;
+  const leaves = nodes.filter(n => !n.children.length);
+  const pathOf = n => {
+    const result = [];
+    for (; n; n = n.parent) result.unshift(n);
+    return result;
+  };
+  const leaf = leaves.find(n => n.id === chosen?.branch && pathOf(n).includes(pick)) || leaves.slice().reverse().find(n => pathOf(n).includes(pick)) || pick;
+  const path = pathOf(leaf);
+  const prompt = hostPromptId;
+  const canAnswer = n => n.waiting && !!prompt && hostPwPending && hostPromptId === prompt && hostPwTask === t.id && hostPwNode === n.id && !cancelPending.has(t.id);
+  function select(node, open, branch) {
+    if (preview) {
+      preview.select(node.id, branch?.id || node.id);
+      return;
+    }
+    if (hostTasks.get(t.id) !== t) return;
+    resourcePicks.set(t.id, { id: node.id, branch: branch?.id || node.id });
+    refreshTaskCard(t);
+    const button = resourceCards.get(t.id)?.querySelector('[data-node][aria-pressed=true]');
+    button?.focus({ preventScroll: true });
+    if (open && canAnswer(node)) {
+      openMask('pwMask');
+      document.getElementById('pwInput').focus();
+    }
+  }
+  const tools = rvElement(root, 'div', 'rv-tools');
+  rvElement(tools, 'span', '', (preview ? '只读预览 · ' : '资源透视 · ') + (t.layers?.length ? `第 ${pick.depth} 层` : '输入文件'));
+  if (leaves.length > 1 && viewMode === 'wall') {
+    const branches = rvElement(tools, 'select');
+    branches.setAttribute('aria-label', '选择资源分支');
+    leaves.forEach((n, i) => {
+      const option = rvElement(branches, 'option', '', `${i + 1} / ${leaves.length} · ` + pathOf(n).slice(1).map(x => x.layer.file || x.layer.label).join(' › '));
+      if (!n.parent) option.textContent = `${i + 1} / ${leaves.length} · ${n.layer.file || n.layer.label}`;
+      option.selected = leaf === n;
+    });
+    branches.addEventListener('change', () => select(leaves[branches.selectedIndex], false));
+  }
+  if (pick !== active && t.status === 'running') rvElement(tools, 'button', 'btn sm ghost', active.waiting ? '定位待解锁层' : '跟随当前层').onclick = () => { resourcePicks.delete(t.id); refreshTaskCard(t); };
+  function renderNode(parent, n, wall) {
+    const b = rvElement(parent, 'button', wall ? 'rv-wall' : 'rv-row');
+    const l = n.layer;
+    b.dataset.node = n.id;
+    b.dataset.state = n.state;
+    b.setAttribute('aria-pressed', String(n === pick));
+    b.title = [l.file, l.label, n.title, canAnswer(n) ? '点击填写密码' : ''].filter(Boolean).join(' · ');
+    b.setAttribute('aria-label', b.title);
+    b.innerHTML = resourceIcon(n.state, n.waiting || n.state === 'sealed', wall, n === pick, stopped);
+    if (wall) rvElement(b, 'span', 'rv-label', l.label.replace(/（.*?）/g, '').replace(/ (解压|解包|解密)$/, ''));
+    else {
+      rvElement(b, 'span', 'rv-name', l.file || l.label);
+      if (l.file) rvElement(b, 'span', 'rv-kind', l.label);
+    }
+    rvElement(b, 'span', 'rv-mark', n.title);
+    b.onclick = () => select(n, true, wall ? leaf : null);
+    if (!wall && n.children.length) {
+      const group = rvElement(parent, 'div', 'rv-branch');
+      for (const child of n.children) renderNode(group, child, false);
+    }
+  }
+  if (viewMode === 'wall') {
+    const strip = rvElement(root, 'div', 'rv-strip');
+    const track = rvElement(strip, 'div', 'rv-path');
+    path.forEach(n => renderNode(track, n, true));
+    if (leaf.layer.directoryVisible && leaf.layer.entries?.length && (preview || ['locked','ok'].includes(leaf.state))) {
+      const file = rvElement(track, 'div', 'rv-file');
+      file.innerHTML = '<svg viewBox="0 0 32 38" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round"><path d="M4 2h15l9 9v25H4zM19 2v9h9M10 18h12M10 24h9"/></svg>';
+      rvElement(file, 'span', '', leaf.layer.entries[0]);
+      rvElement(file, 'span', '', leaf.layer.entryCount > 1 ? `共 ${leaf.layer.entryCount} 项` : leaf.waiting ? '仅目录可见' : '目录条目');
+    }
+    if (!preview) {
+    const key = rvElement(root, 'div', 'rv-key');
+    for (const state of Object.keys(rvFills)) {
+      const line = rvElement(key, 'span');
+      line.dataset.state = state;
+      rvElement(line, 'i').style.setProperty('--fill', `${Math.round(rvFills[state] * 100)}%`);
+      line.append(state === 'wait' ? '待识别' : state === 'locked' ? '加密' : rvLabels[state]);
+    }
+    }
+  } else {
+    const tree = rvElement(root, 'div', 'rv-tree');
+    for (const n of nodes) if (!n.parent) renderNode(tree, n, false);
+  }
+  const info = rvElement(root, 'div', 'rv-info');
+  const detail = rvElement(info, 'div');
+  const l = pick.layer;
+  rvElement(detail, 'strong', '', [l.file, l.label].filter(Boolean).join(' · '));
+  if (preview) detail.append(l.detail);
+  else if (pick.waiting) {
+    detail.append(passwordNotice(l));
+    if (canAnswer(pick)) rvElement(info, 'button', 'btn sm primary rv-resume', '填写密码').onclick = () => select(pick, true, leaf);
+    else detail.append(cancelPending.has(t.id) ? '正在取消任务。' : '密码输入请求已排队。');
+  } else detail.append(pick.state === 'wait' && stopped ? '已取消' : pick.state === 'blocked' ? '识别受阻' : l.detail || pick.title);
+  if (l.entries?.length) {
+    const entries = rvElement(root, 'details', 'rv-entries');
+    const count = l.entryCount || l.entries.length;
+    rvElement(entries, 'summary', '', `${l.label === '分卷合并' ? '分卷' : '目录'} · ${count} 项` + (count > l.entries.length ? `（预览前 ${l.entries.length} 项）` : ''));
+    for (const name of l.entries) rvElement(entries, 'div', '', name);
+    entries.open = preview ? true : pick.state === 'locked';
+  }
+  return root;
+}
 const cancelPending = new Set();
 const taskTiming = new Map();
 function fmtDur(ms) {
@@ -1175,6 +2016,7 @@ function taskState(t) {
   if (t.status === 'done') return { text: '已完成', cls: 'done-chip' };
   if (t.status === 'failed' && t.error === '已取消') return { text: '已取消', cls: 'done-chip mute' };
   if (t.status === 'failed') return { text: '失败', cls: 'done-chip err' };
+  if (t.layers?.some(l => l.waitingInput)) return { text: '等待密码', cls: 'done-chip err' };
   return { text: '进行中', cls: 'done-chip run' };
 }
 function renderTaskCard(t) {
@@ -1186,7 +2028,7 @@ function renderTaskCard(t) {
   const tm = taskTiming.get(t.id);
   const durText = tm && tm.end ? ' · 耗时 ' + fmtDur(tm.end - tm.start) : '';
   head.innerHTML = '<div class="fname"></div><span class="' + st.cls + '">' + st.text + '</span>' +
-    '<div class="fmeta">' + (t.layers ? t.layers.length : 0) + ' 层 · ' + (t.progress || 0) + '%' + durText + '</div>';
+    '<div class="fmeta">' + (t.layers?.length || 0) + ' 个处理节点' + durText + '</div>';
   head.querySelector('.fname').textContent = t.file;
   const actions = document.createElement('div');
   actions.className = 'card-actions';
@@ -1214,7 +2056,7 @@ function renderTaskCard(t) {
       cancelPending.add(t.id);
       b.disabled = true;
       b.textContent = '取消中…';
-      if (hostPwPending) { hostPwPending = false; pwSubmitted = null; closeMask('pwMask'); }
+      if (hostPwPending && hostPwTask === t.id) { hostPwPending = false; pwSubmitted = null; closeMask('pwMask'); }
       callHost('task.cancel', { id: t.id }).catch(e => { cancelPending.delete(t.id); b.disabled = false; b.textContent = '取消任务'; toast(e.message); });
     });
     actions.appendChild(b);
@@ -1222,47 +2064,7 @@ function renderTaskCard(t) {
   head.appendChild(actions);
   card.appendChild(head);
 
-  const pipe = document.createElement('div');
-  pipe.className = 'pipe';
-  const layers = t.layers || [];
-  if (layers.length === 0) {
-    const node = document.createElement('div');
-    node.className = 'node run';
-    node.innerHTML = '<div class="dot"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/></svg></div><div class="nl">识别中</div><div class="ns">分析文件头</div>';
-    pipe.appendChild(node);
-  } else {
-    layers.forEach((l, i) => {
-      if (i > 0) {
-        const lk = document.createElement('div');
-        const prevOk = layers[i - 1].state === 'done';
-        lk.className = 'link' + (prevOk ? ' done' : '');
-        pipe.appendChild(lk);
-      }
-      const node = document.createElement('div');
-      node.className = 'node ' + (l.state === 'done' ? 'done' : l.state === 'fail' ? 'fail' : 'run');
-      node.innerHTML = '<div class="dot"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></div><div class="nl"></div><div class="ns"></div>';
-      node.querySelector('.nl').textContent = l.label;
-      node.querySelector('.ns').textContent = l.detail || '';
-      pipe.appendChild(node);
-    });
-  }
-  card.appendChild(pipe);
-
-  if (t.status === 'running') {
-    const pr = document.createElement('div');
-    pr.className = 'progress';
-    pr.innerHTML = '<i style="width:' + (t.progress || 0) + '%"></i>';
-    card.appendChild(pr);
-  }
-  const curLayers = t.layers || [];
-  if (t.status === 'running' && curLayers.length) {
-    const last = curLayers[curLayers.length - 1];
-    const step = document.createElement('div');
-    step.className = 'step-line';
-    step.innerHTML = '<b>当前步骤</b>';
-    step.appendChild(document.createTextNode(last.label + (last.detail ? ' · ' + last.detail : '')));
-    card.appendChild(step);
-  }
+  card.appendChild(renderResourceView(t));
   if (t.status === 'failed' && t.error && t.error !== '已取消') {
     const fl = document.createElement('div');
     fl.className = 'fail-line';
@@ -1272,7 +2074,7 @@ function renderTaskCard(t) {
   }
   const log = document.createElement('div');
   log.className = 'log-line';
-  log.textContent = t.log || '等待处理…';
+  log.textContent = t.status === 'running' && t.layers?.some(l => l.waitingInput) ? '已保留当前识别结果，等待输入密码。' : t.log || '等待处理…';
   card.appendChild(log);
   return card;
 }
@@ -1283,11 +2085,39 @@ function applyTaskSnapshot(t) {
   const now = Date.now();
   let tm = taskTiming.get(t.id);
   if (!tm) { tm = { start: now, end: 0 }; taskTiming.set(t.id, tm); }
-  if (t.status !== 'running' && !tm.end) tm.end = now;
+  if (t.status !== 'running' && !tm.end) {
+    tm.end = now;
+    if (t.status === 'done' && savedAction === '仅通知') toast('任务完成：' + baseNameOf(t.file || t.sourcePath));
+  }
   hostTasks.set(t.id, t);
-  const box = document.getElementById('taskList');
-  box.innerHTML = '';
-  [...hostTasks.values()].reverse().forEach(item => box.appendChild(renderTaskCard(item)));
+  if (t.status !== 'running' && hostPwPending && hostPwTask === t.id) {
+    hostPwPending = false;
+    resetPwInput();
+    closeMask('pwMask');
+  }
+  refreshTaskCard(t);
+}
+function refreshTaskCard(t) {
+  const old = resourceCards.get(t.id);
+  const card = renderTaskCard(t);
+  const selected = '[data-node][aria-pressed=true]';
+  const before = old?.querySelector(selected);
+  const after = card.querySelector(selected);
+  const same = before && after && before.dataset.node === after.dataset.node;
+  const entries = card.querySelector('.rv-entries');
+  const former = old?.querySelector('.rv-entries');
+  if (entries && former && same && before.dataset.state === after.dataset.state) entries.open = former.open;
+  if (old) old.replaceWith(card);
+  else document.getElementById('taskList').prepend(card);
+  resourceCards.set(t.id, card);
+  if (entries && former && same) entries.scrollTop = former.scrollTop;
+  const strip = card.querySelector('.rv-strip');
+  const tree = card.querySelector('.rv-tree');
+  if (after && strip) {
+    strip.scrollLeft = after.getBoundingClientRect().left - strip.getBoundingClientRect().left + (after.offsetWidth - strip.clientWidth) / 2;
+    if (!same || before.dataset.state !== after.dataset.state) after.classList.add('rv-enter');
+  }
+  if (after && tree) tree.scrollTop = after.getBoundingClientRect().top - tree.getBoundingClientRect().top + (after.offsetHeight - tree.clientHeight) / 2;
 }
 
 function baseNameOf(p) { return String(p || '').split(/[\\/]/).pop() || String(p || ''); }
@@ -1527,16 +2357,121 @@ const anRunBtn = document.getElementById('anRun');
 const asDot = document.getElementById('asDot');
 const anStatusTxt = document.getElementById('anStatusTxt');
 
+// The analysis page owns its switch and selection. Task cards retain their own preference.
+const anVisual = document.getElementById('anVisual');
+const anMind = document.getElementById('mind');
+const anSwitch = document.getElementById('analysisView');
+const anTabs = anMapCard.querySelector('.an-tabs');
+const anView = { mode: 'wall', pane: 'steps', chosen: null, selected: null, pinned: false, layers: [], facts: new Map() };
+try { if (localStorage.getItem('hy_analysis_view') === 'tree') anView.mode = 'tree'; } catch {}
+anSwitch.replaceChildren(...Array.from(resourceSwitch.children, el => el.cloneNode(true)));
+anSwitch.addEventListener('click', e => {
+  const mode = e.target.closest('button')?.dataset.view;
+  if (!['wall','tree'].includes(mode) || anView.mode === mode) return;
+  anView.mode = mode;
+  try { localStorage.setItem('hy_analysis_view', mode); } catch {}
+  paintAnalysis();
+});
+anTabs.addEventListener('click', e => {
+  const tab = e.target.closest('button');
+  if (!tab || tab.disabled) return;
+  anView.pinned = true;
+  anView.pane = tab.dataset.pane;
+  paintAnalysis();
+});
+function paintAnalysis(focus = false) {
+  const files = anView.pane === 'files' && anView.layers.length > 0;
+  const tree = !files && anView.mode === 'tree';
+  for (const b of anSwitch.children) b.setAttribute('aria-pressed',String(b.dataset.view === anView.mode));
+  for (const b of anTabs.children) {
+    b.setAttribute('aria-pressed',String(b.dataset.pane === (files ? 'files' : 'steps')));
+    if (b.dataset.pane === 'files') {
+      b.disabled = !anView.layers.length;
+      b.title = b.disabled ? '完成分析后可查看' : '只读预览，不解包到磁盘';
+    }
+  }
+  anMind.hidden = !tree;
+  anVisual.hidden = tree;
+  const active = document.activeElement;
+  const focusStep = active?.dataset?.step;
+  const focusAction = active?.dataset?.evidence;
+  anVisual.replaceChildren();
+  if (tree) return;
+  if (files) {
+    const visual = renderResourceView({ layers: anView.layers, status: 'preview' }, {
+      mode: anView.mode, chosen: anView.chosen,
+      select(id, branch) { anView.chosen = {id, branch}; paintAnalysis(true); }
+    });
+    anVisual.appendChild(visual);
+  } else {
+    const root = rvElement(anVisual,'section','rv');
+    root.setAttribute('aria-label','分析步骤');
+    const track = rvElement(rvElement(root,'div','rv-strip'),'div','rv-path');
+    const keys = Object.keys(bMeta);
+    const facts = anView.facts;
+    const pick = anView.selected || [...facts.keys()].at(-1);
+    const running = anState.running && !anAsk.classList.contains('show') && !facts.has('concl');
+    const next = running ? keys.find(k => !facts.has(k)) : null;
+    for (const k of keys) {
+      const items = facts.get(k);
+      const state = items ? 'ok' : k === next ? 'wait' : 'pending';
+      const b = rvElement(track,'button','rv-wall');
+      b.type = 'button';
+      b.dataset.step = k;
+      b.dataset.state = state;
+      b.disabled = !items;
+      b.setAttribute('aria-pressed',String(pick === k));
+      b.innerHTML = resourceIcon(state,false,true,pick === k,false);
+      rvElement(b,'span','rv-label',bMeta[k].label);
+      rvElement(b,'span','rv-mark',items ? (k === 'concl' ? '已生成' : items.length + ' 条依据') :
+        state === 'wait' ? '分析中' : facts.has('concl') ? '未执行' : '待分析');
+      b.onclick = () => { anView.selected = k; paintAnalysis(true); };
+    }
+    if (pick) {
+      const info = rvElement(root,'div','rv-info');
+      const detail = rvElement(info,'div');
+      rvElement(detail,'strong','',bMeta[pick].label);
+      for (const line of facts.get(pick)) rvElement(detail,'span','an-fact',line);
+      const labels = {head:'查看文件头',ext:'查看文件属性',tail:'查看文件尾',rule:'查阅 Wiki',concl:'查看结果'};
+      const jump = rvElement(info,'button','btn sm ghost',labels[pick]);
+      jump.dataset.evidence = pick;
+      jump.onclick = () => jumpEvidence(pick);
+      if (anView.selected && running) {
+        rvElement(info,'button','btn sm ghost','跟随进度').onclick = () => { anView.selected = null; paintAnalysis(true); };
+      }
+    }
+  }
+  const selected = anVisual.querySelector('button[aria-pressed=true]');
+  if (focus) selected?.focus({preventScroll:true});
+  else if (focusStep || focusAction) {
+    const saved = Array.from(anVisual.querySelectorAll('button')).find(b =>
+      (focusStep && b.dataset.step === focusStep) || (focusAction && b.dataset.evidence === focusAction));
+    saved?.focus({preventScroll:true});
+  }
+  const strip = anVisual.querySelector('.rv-strip');
+  const treeBox = anVisual.querySelector('.rv-tree');
+  if (strip && selected) strip.scrollLeft = selected.getBoundingClientRect().left - strip.getBoundingClientRect().left + (selected.offsetWidth-strip.clientWidth)/2;
+  if (treeBox && selected) treeBox.scrollTop = selected.getBoundingClientRect().top - treeBox.getBoundingClientRect().top + (selected.offsetHeight-treeBox.clientHeight)/2;
+}
+paintAnalysis();
+
+
 function setAnStatus(text, cls) {
   asDot.className = 'as-dot' + (cls ? ' ' + cls : '');
   anStatusTxt.textContent = text;
 }
 function resetAnView() {
+  anView.facts.clear();
+  Object.assign(anView,{layers:[],chosen:null,selected:null,pane:'steps',pinned:false});
   anBranches.innerHTML = '';
+  document.getElementById('resText').textContent = '';
+  document.getElementById('resGo').hidden = false;
+  document.getElementById('resExport').disabled = false;
   anResult.classList.remove('show');
   anAsk.classList.remove('show');
   anState.resolver = null;
   document.getElementById('resEvidence').innerHTML = '';
+  paintAnalysis();
 }
 function selectAnFile(key) {
   cancelAnalysis();
@@ -1560,6 +2495,8 @@ function cancelAnalysis() {
   if (IS_HOST) callHost('analyze.cancel').catch(() => {});
 }
 function addLeaf(key, text) {
+  if (!anView.facts.has(key)) anView.facts.set(key,[]);
+  anView.facts.get(key).push(text);
   let br = anBranches.querySelector('[data-b="' + key + '"]');
   if (!br) {
     br = document.createElement('div');
@@ -1568,12 +2505,14 @@ function addLeaf(key, text) {
     br.innerHTML = '<div class="mb-node">' + bMeta[key].icon + bMeta[key].label + '</div><div class="mleaves"></div>';
     anBranches.appendChild(br);
   }
-  const leaf = document.createElement('div');
+  const leaf = document.createElement('button');
+  leaf.type = 'button';
   leaf.className = 'mleaf';
   leaf.textContent = text;
   leaf.title = key === 'ext' ? '点击查看文件属性' : key === 'rule' ? '点击打开规则库（Wiki）' : key === 'concl' ? '点击查看分析结果' : '点击查看十六进制依据';
   leaf.addEventListener('click', () => jumpEvidence(key));
   br.querySelector('.mleaves').appendChild(leaf);
+  paintAnalysis();
   const mind = document.getElementById('mind');
   mind.scrollTop = mind.scrollHeight;
   mind.scrollLeft = mind.scrollWidth;
@@ -1585,8 +2524,13 @@ function askContinue(text) {
     anState.resolver = v => { anAsk.classList.remove('show'); anState.resolver = null; resolve(v); };
   });
 }
-function finishAnalysis(text) {
-  setAnStatus('分析完成', 'ok');
+function finishAnalysis(text, failed = false) {
+  anState.running = false;
+  anAsk.classList.remove('show');
+  if (!failed && !anView.facts.has('concl')) addLeaf('concl',text);
+  document.getElementById('resGo').hidden = failed;
+  setAnStatus(failed ? '分析失败' : '分析完成',failed ? 'err' : 'ok');
+  paintAnalysis();
   document.getElementById('resText').textContent = text;
   renderEvidenceChips();
   anResult.classList.add('show');
@@ -1688,12 +2632,14 @@ async function runAnalysis() {
     anRunBtn.textContent = '分析中…';
     setAnStatus('准备分析…', 'run');
     try {
-      await callHost('analyze.start', { path: anState.path, mode: 'deep' });
+      paintAnalysis();
+      await callHost('analyze.start', { path: anState.path, mode: 'deep',run:String(anState.runId) });
     } catch (e) {
       anState.running = false;
       anRunBtn.disabled = false;
       anRunBtn.textContent = '开始分析';
-      toast('无法开始分析：' + e.message);
+      setAnStatus('无法开始分析：' + e.message, 'err');
+      paintAnalysis();
     }
     return;
   }
@@ -1736,6 +2682,7 @@ async function runAnalysis() {
 
 document.querySelectorAll('.fchip').forEach(c => c.addEventListener('click', () => selectAnFile(c.dataset.f)));
 document.querySelectorAll('.seg-btn').forEach(b => b.addEventListener('click', () => {
+  if (anState.mode === b.dataset.mode) return;
   if (IS_HOST) {
     anState.runId++;
     anState.running = false;
@@ -1747,8 +2694,7 @@ document.querySelectorAll('.seg-btn').forEach(b => b.addEventListener('click', (
   }
   anState.mode = b.dataset.mode;
   document.querySelectorAll('.seg-btn').forEach(x => x.classList.toggle('on', x === b));
-  const tag = { auto: '自动分析', manual: '专业工具' };
-  document.getElementById('anModeTag').textContent = tag[anState.mode];
+  resetAnView();
   if (anState.mode === 'manual') {
     anMapCard.style.display = 'none';
     anResult.classList.remove('show');
@@ -1764,6 +2710,8 @@ anRunBtn.addEventListener('click', runAnalysis);
 document.getElementById('askGo').addEventListener('click', () => {
   if (IS_HOST) {
     anAsk.classList.remove('show');
+    anRunBtn.textContent = '分析中…';
+    paintAnalysis();
     callHost('analyze.answer', { go: true }).catch(() => {});
     return;
   }
@@ -1782,36 +2730,16 @@ document.getElementById('resGo').addEventListener('click', () => {
   go('tasks');
   if (IS_HOST && p) startTasks([p]);
 });
-function copyText(text, okMsg) {
-  const fallback = () => {
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.left = '-9999px';
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      ta.remove();
-      if (ok) { toast(okMsg); return; }
-    } catch (e) { }
-    toast('复制失败：请手动选择文本复制');
-  };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(() => toast(okMsg)).catch(fallback);
-  } else {
-    fallback();
-  }
-}
-document.getElementById('resCopyConcl').addEventListener('click', () => {
-  const txt = document.getElementById('resText').textContent;
-  if (!txt) { toast('暂无可复制的结论'); return; }
-  copyText(txt, '已复制结论');
-});
-document.getElementById('resCopy').addEventListener('click', () => {
-  const txt = document.getElementById('resText').textContent;
-  copyText(txt, '已复制分析报告');
+document.getElementById('resExport').addEventListener('click', async e => {
+  const btn = e.currentTarget;
+  if (!IS_HOST) { toast('请在桌面版中导出分析日志'); return; }
+  const run = String(anState.runId);
+  btn.disabled = true;
+  try {
+    const saved = await callHost('analyze.export', {run});
+    if (saved?.file) toast('已导出分析日志 · ' + saved.file);
+  } catch (err) { toast('导出失败：' + err.message); }
+  finally { btn.disabled = false; }
 });
 const hexState = { offset: 0, total: 0, page: 512 };
 function renderHexInfo() {
@@ -1994,7 +2922,11 @@ let wikiIndex = 0;
 let wikiStaticHtml = null;
 let wikiSearchOn = false;
 function renderWiki(st) {
-  wikiPages = (st && st.pages) || [];
+  wikiPages = ((st && st.pages) || []).map(page => {
+    if (page.title !== 'wiki说明' || typeof page.content !== 'string') return page;
+    const content = page.content.replace('<span>“↑↑↓↓←→←→BA”即可开启编辑模式', '<span>在网页端，依次按下“↑↑↓↓←→←→BA”即可开启编辑模式');
+    return content === page.content ? page : { ...page, content };
+  });
   wikiSearchOn = false;
   wikiStaticHtml = null;
   const setWikiEl = document.getElementById('setWikiState');
@@ -2154,18 +3086,20 @@ function renderRuntime(rows) {
     name.querySelector('.env-sub').textContent = r.sub || '';
     const chip = document.createElement('span');
     chip.className = 'chip ' + (r.state === 'ok' ? 'ok' : 'bad');
-    chip.textContent = r.state === 'ok' ? '正常' : '缺失';
+    chip.textContent = ({ok:'正常', partial:'部分缺失', unknown:'无法确认'})[r.state] || '缺失';
     const btn = document.createElement('button');
-    if (r.state === 'ok') {
+    if (r.state === 'ok' || r.actionable === false) {
       btn.className = 'btn sm ghost';
-      btn.textContent = '已安装';
+      btn.textContent = r.state === 'ok' ? '已安装' : '请重新检测';
       btn.disabled = true;
     } else {
       btn.className = 'btn sm primary';
       btn.textContent = r.key === 'dx9' ? '修复' : '安装';
       btn.addEventListener('click', async () => {
-        btn.disabled = true;
-        btn.textContent = '处理中…';
+        const rescan = document.getElementById('rescanBtn');
+        if (rescan.disabled) return;
+        btn.disabled = rescan.disabled = true;
+        btn.textContent = r.key === 'vc2022' ? '正在安装…' : '处理中…';
         try {
           const res = await callHost('runtime.install', { key: r.key });
           toast(res.msg || '已处理');
@@ -2175,7 +3109,7 @@ function renderRuntime(rows) {
           toast('安装失败：' + e.message);
           btn.disabled = false;
           btn.textContent = r.key === 'dx9' ? '修复' : '安装';
-        }
+        } finally { rescan.disabled = false; }
       });
     }
     row.appendChild(name);
@@ -2231,7 +3165,8 @@ function setAnPath(p) {
   document.getElementById('anName').textContent = name;
   document.getElementById('anSub').textContent = p;
   anRoot.classList.remove('ghost');
-  anRoot.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>' + name;
+  anRoot.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>';
+  anRoot.append(name);
   document.getElementById('hexWrap').classList.remove('show');
   document.getElementById('hexdump').textContent = '';
   resetAnView();
@@ -2252,7 +3187,14 @@ function setupHostAnalyzeUi() {
 }
 
 function handleAnalyzeEvent(d) {
-  if (!d) return;
+  if (!d || (d.run && d.run !== String(anState.runId))) return;
+  if (d.type === 'structure') {
+    anView.layers = d.layers || [];
+    if (!anView.pinned && (anView.layers.length > 1 || anView.layers[0]?.directoryVisible || anView.layers[0]?.tone === 'blocked')) anView.pane = 'files';
+    paintAnalysis();
+    return;
+  }
+  if (d.type === 'error') { finishAnalysis(d.text || '分析失败',true); return; }
   if (d.type === 'status') {
     setAnStatus(d.text || '分析中…', 'run');
   } else if (d.type === 'leaf') {
@@ -2261,8 +3203,11 @@ function handleAnalyzeEvent(d) {
   } else if (d.type === 'ask') {
     anAskTxt.textContent = d.text;
     anAsk.classList.add('show');
+    setAnStatus('等待选择','');
+    paintAnalysis();
     anRunBtn.disabled = false;
     anRunBtn.textContent = '重新分析';
+    anRunBtn.disabled = true;
   } else if (d.type === 'done') {
     finishAnalysis(d.text || '分析完成');
   }
@@ -2284,6 +3229,7 @@ function handleHostEvent(name, data) {
     }
     case 'task': applyTaskSnapshot(data); break;
     case 'moduleState': handleModuleStateEvent(data); break;
+    case 'module.page.failed': if (data) moduleViewFailed(data.id); break;
     case 'ratings': {
       // 后台 24 小时评分刷新推送：合并进内存评分表并刷新导航页
       const r = data && data.ratings;
@@ -2295,6 +3241,8 @@ function handleHostEvent(name, data) {
     }
     case 'askPassword': handleHostAskPassword(data); break;
     case 'analyze': handleAnalyzeEvent(data); break;
+    case 'update.progress': upd.updateStatus.textContent='正在下载更新 '+data.pct+'%'; break;
+    case 'announcement.refresh': loadAnnouncement(); break;
     case 'pw.progress': {
       const recOpen = document.getElementById('recMask').classList.contains('show');
       const hint = document.getElementById(recOpen ? 'recHint' : 'pwHint');
@@ -2311,13 +3259,17 @@ function handleHostEvent(name, data) {
 function applyHostState(st) {
   hostState = st;
   const s = st.settings || {};
-  if (st.version) document.getElementById('appVer').textContent = 'v' + st.version;
-  if (s.updateRepo) document.getElementById('repoVal').textContent = s.updateRepo;
+  if (st.version) document.querySelectorAll('[data-product-version]').forEach(el => { el.textContent = 'v' + st.version; });
+  showUpdateMode(s.updateMode);
+  showAutoWiki(s.autoSyncWiki);
+  showSavedSwitch(s.rememberPassword!==false);
   if (s.theme) setTheme(s.theme);
-  applyLookSettings(s.bgBrightness == null ? 38 : s.bgBrightness, s.cardBrightness == null ? 38 : s.cardBrightness, s.cardBlur == null ? 70 : s.cardBlur);
+  applyLookSettings(s.bgBrightness == null ? 38 : s.bgBrightness, s.cardBrightness == null ? 38 : s.cardBrightness, s.cardBlur == null ? 70 : s.cardBlur, s.fontBrightness ?? 50);
   if (s.customBg) {
     customBg.url = s.customBg;
-    customBg.fx = 0; customBg.fy = 0; customBg.zoom = 1;
+    customBg.fx = Number.isFinite(s.bgOffsetX) ? s.bgOffsetX : 0;
+    customBg.fy = Number.isFinite(s.bgOffsetY) ? s.bgOffsetY : 0;
+    customBg.zoom = Math.min(3, Math.max(1, Number(s.bgZoom) || 1));
     customSw.classList.add('has');
     customSw.style.backgroundImage = 'url("' + s.customBg + '")';
     if (s.theme === 'custom') setTheme('custom');
@@ -2326,7 +3278,7 @@ function applyHostState(st) {
   lockBtn.classList.toggle('on', !!s.aspectLocked);
   outputDir = s.outputDir || '';
   updateDirUI();
-  if (s.afterAction) document.getElementById('doneActionVal').textContent = s.afterAction;
+  showDoneAction(s.afterAction);
   renderEngines(st.engines);
   renderRuntime(st.runtime);
   renderWiki(st.wiki);
@@ -2347,6 +3299,7 @@ async function hostInit() {
   try {
     const st = await callHost('init');
     applyHostState(st);
+    if(st.settings?.autoSyncWiki) document.getElementById("syncBtn").click();
     if (st.runtime == null || st.engines == null) {
       const rows = await callHost('runtime.scan').catch(() => null);
       if (rows) renderRuntime(rows);
@@ -2355,19 +3308,24 @@ async function hostInit() {
     toast('初始化失败：' + e.message);
   }
   loadAnnouncement();
+  if (mode!=='off') setTimeout(()=>runUpdateCheck(true),1400);
   loadCommunity();
   refreshModules();
 }
 
 document.addEventListener('keydown', e => {
+  if (linkDialog.open) {
+    if (e.key === 'Escape') { e.preventDefault(); closeLinkDialog(); }
+    return;
+  }
   if (e.ctrlKey && e.key === ',') { e.preventDefault(); go('settings'); }
   if (e.key !== 'Escape') return;
   const isOpen = id => { const el = document.getElementById(id); return !!(el && el.classList.contains('show')); };
   if (isOpen('recMask')) { closeRecMask(); return; }
   if (isOpen('pwMask')) { dismissPw(); return; }
   if (isOpen('dirMask')) { finishDir(null); return; }
-  ['announceMask', 'batchMask', 'guideMask', 'helpMask', 'cropMask', 'propMask', 'imgMask', 'nvDetailMask', 'groupMask'].forEach(id => { if (isOpen(id)) closeMask(id); });
-  updPop.classList.remove('show');
+  ['announceMask', 'batchMask', 'helpMask', 'cropMask', 'propMask', 'imgMask', 'nvDetailMask', 'groupMask'].forEach(id => { if (isOpen(id)) closeMask(id); });
+  hideUpdate();
 });
 
 if (IS_HOST) {
@@ -2592,6 +3550,7 @@ async function refreshDataStatus() {
     if (r && r.nav) {
       const cur = r.nav.current || '未知';
       const lat = r.nav.latest || '未知';
+      if(r.nav.localOnly){navEl.textContent=(r.nav.bundled?'内置 ':'本地 ')+cur;return;}
       navEl.textContent = r.nav.hasUpdate
         ? ('当前 ' + cur + ' → 最新 ' + lat + '（有更新）')
         : ('当前 ' + cur + ' · 已是最新' + (lat !== '未知' && lat !== cur ? '（最新 ' + lat + '）' : ''));
@@ -2623,7 +3582,7 @@ document.getElementById('nvRefresh').addEventListener('click', async () => {
     btn.classList.remove('hasupd');
     btn.title = '导航数据' + (nvVersion ? ' ' + nvVersion : '') + (nvUpdatedAt ? ' · 更新于 ' + nvUpdatedAt : '');
     renderNav();
-    toast('导航数据已更新' + (nvVersion ? '（' + nvVersion + '）' : ''));
+    toast(r.warning || ('导航数据已更新' + (nvVersion ? '（' + nvVersion + '）' : '')));
   } catch (e) {
     toast('导航数据更新失败：' + e.message);
   } finally {
@@ -2684,23 +3643,6 @@ function openNvDetail(cat, uid) {
   });
   renderNav();
 })();
-
-function loadAnnouncement() {
-  if (!IS_HOST) return;
-  callHost('announce.get').then(a => {
-    if (!a || !a.id || !a.title) return;
-    let seen = '';
-    try { seen = localStorage.getItem('hy_announce_seen_id') || ''; } catch (e) { }
-    if (seen === a.id) return;
-    const title = document.getElementById('annTitle');
-    title.textContent = a.title;
-    title.dataset.annId = a.id;
-    const meta = document.getElementById('annMeta');
-    meta.textContent = (a.level === 'warn' ? '重要通知' : '') + (a.publishedAt ? ((a.level === 'warn' ? ' · ' : '') + a.publishedAt) : '');
-    document.getElementById('annBody').textContent = a.body || '';
-    openMask('announceMask');
-  }).catch(() => { });
-}
 
 function loadCommunity() {
   if (!IS_HOST) return;

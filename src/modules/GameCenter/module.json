@@ -1,0 +1,6 @@
+{
+  "id": "gamecenter", "name": "游戏库", "version": "0.5.1", "apiVersion": 1,
+  "minHostVersion": "1.1.0", "publisher": "official", "runtime": "process",
+  "entry": "gamecenter.exe", "webEntry": "web/index.html", "icon": "gamepad",
+  "permissions": ["library.scan", "library.add", "library.pick", "library.attach", "library.remove", "library.restore", "library.query", "library.update", "library.launch", "library.reveal", "save.list", "save.discover", "save.backup", "save.forget", "save.importFile", "save.importFolder", "save.inspect", "save.verify", "save.restore", "save.archive", "patch.list", "patch.importFile", "patch.importFolder", "patch.inspect", "patch.verify", "patch.restore", "patch.archive"]
+}

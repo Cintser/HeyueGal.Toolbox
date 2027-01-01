@@ -1,0 +1,15 @@
+<Project>
+  <!-- Fixed, reviewed sources only. No files from the installed module catalog. -->
+  <ItemGroup>
+    <OfficialView Include="$(MSBuildThisFileDirectory)Services/ModuleSkin.css" TargetName="skin.css" />
+    <OfficialView Include="$(MSBuildThisFileDirectory)../modules/Shared/web/bridge.js" TargetName="bridge.js" />
+    <OfficialView Include="$(MSBuildThisFileDirectory)../modules/Shared/web/module.css" TargetName="module.css" />
+    <OfficialView Include="$(MSBuildThisFileDirectory)../modules/GameCenter/web/index.html" TargetName="GameCenter.html" />
+    <OfficialView Include="$(MSBuildThisFileDirectory)../modules/GameCenter/web/app.js" TargetName="GameCenter.js" />
+    <OfficialView Include="$(MSBuildThisFileDirectory)../modules/Translation/web/index.html" TargetName="Translation.html" />
+    <OfficialView Include="$(MSBuildThisFileDirectory)../modules/Translation/web/app.js" TargetName="Translation.js" />
+    <EmbeddedResource Include="@(OfficialView)" LogicalName="wwwroot/official/%(TargetName)" Condition="'$(ExternalResources)' != 'true'" />
+    <Content Include="@(OfficialView)" Link="main/official/%(TargetName)" CopyToOutputDirectory="PreserveNewest" Condition="'$(MSBuildProjectName)' == 'BusinessModules'" />
+    <Content Include="@(OfficialView)" Link="wwwroot/official/%(TargetName)" CopyToPublishDirectory="Always" Condition="'$(ExternalResources)' == 'true'" />
+  </ItemGroup>
+</Project>

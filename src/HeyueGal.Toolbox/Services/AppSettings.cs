@@ -13,7 +13,7 @@ public static class AppInfo
             try
             {
                 var v = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
-                if (v != null) return v.Major + "." + v.Minor;
+                if (v != null) return v.ToString(3);
             }
             catch
             {
@@ -32,15 +32,20 @@ public class AppSettings
     public string Theme { get; set; } = "night";
     public bool AspectLocked { get; set; } = true;
     public string OutputDir { get; set; } = "";
-    public bool RememberPassword { get; set; } = true;
-    public bool AutoCheckUpdate { get; set; } = true;
-    public bool AutoSyncWiki { get; set; } = true;
+    public bool RememberPassword { get; set; } = true; // individual prompts always start unchecked
+    public string UpdateMode { get; set; } = "off";
+    public bool AutoSyncWiki { get; set; }
     public string UpdateRepo { get; set; } = "Cintser/HeyueGal.Toolbox";
     public string WikiSourceUrl { get; set; } = DefaultRepoRaw + "data/wiki-data.json";
     public string NavSourceUrl { get; set; } = DefaultRepoRaw + "data/nav-data.json";
     public string DataManifestUrl { get; set; } = DefaultRepoRaw + "data/manifest.json";
     public string CustomBgData { get; set; } = "";
+    public double BgZoom { get; set; } = 1;
+    public double BgOffsetX { get; set; }
+    public double BgOffsetY { get; set; }
+    internal AppSettings Copy() => (AppSettings)MemberwiseClone();
     public int BgBrightness { get; set; } = 38;
+    public int FontBrightness { get; set; } = 50;
     public int CardBrightness { get; set; } = 38;
     public int CardBlur { get; set; } = 70;
     public string ArchprPath { get; set; } = "";
@@ -94,7 +99,15 @@ public static class AppPaths
     {
         get
         {
+#if BUSINESS_MODULE_TEST
+            var dir = Path.GetDirectoryName(ModuleHost.StateFileOverride) ?? throw new InvalidOperationException("Test root not set");
+#elif HY_PORTABLE
+            var dir = Path.Combine(AppContext.BaseDirectory, "用户数据");
+#elif DEBUG && HY_LOCAL_MODULES
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HeyueGal.Local");
+#else
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HeyueGal");
+#endif
             Directory.CreateDirectory(dir);
             return dir;
         }
@@ -120,38 +133,65 @@ public static class SettingsStore
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
-    public static AppSettings Load()
+    private static AppSettings Read(string path)
     {
         try
         {
-            if (File.Exists(AppPaths.SettingsFile))
-            {
-                var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile), Opt);
-                if (s != null)
-                {
-                    // 旧版设置迁移：Wiki 源从官方静态站改到本仓库 raw；缺失的新字段补默认值
-                    if (string.IsNullOrWhiteSpace(s.WikiSourceUrl) || s.WikiSourceUrl.IndexOf("heyue-org.github.io", StringComparison.OrdinalIgnoreCase) >= 0)
-                        s.WikiSourceUrl = AppSettings.DefaultRepoRaw + "data/wiki-data.json";
-                    if (string.IsNullOrWhiteSpace(s.NavSourceUrl)) s.NavSourceUrl = AppSettings.DefaultRepoRaw + "data/nav-data.json";
-                    if (string.IsNullOrWhiteSpace(s.DataManifestUrl)) s.DataManifestUrl = AppSettings.DefaultRepoRaw + "data/manifest.json";
-                    return s;
-                }
-            }
+            if (!File.Exists(path)) return null;
+            using var stream = File.OpenRead(path);
+            return JsonSerializer.Deserialize<AppSettings>(stream, Opt);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
+            Logger.Write("settings read: " + ex.GetType().Name);
+            return null;
         }
-        return new AppSettings();
+    }
+
+    public static AppSettings Load()
+    {
+        var path = AppPaths.SettingsFile;
+        var s = Read(path) ?? Read(path + ".bak");
+#if DEBUG && HY_LOCAL_MODULES
+        if (s == null && !File.Exists(path) && !File.Exists(path + ".bak"))
+        {
+            var original = Read(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HeyueGal", "settings.json"));
+            if (original != null)
+                s = new AppSettings { Theme = original.Theme, CustomBgData = original.CustomBgData,
+                    BgBrightness = original.BgBrightness, FontBrightness = original.FontBrightness, CardBrightness = original.CardBrightness, CardBlur = original.CardBlur,
+                    BgZoom = original.BgZoom, BgOffsetX = original.BgOffsetX, BgOffsetY = original.BgOffsetY,
+                    AspectLocked = original.AspectLocked, UpdateMode = "off", AutoSyncWiki = false };
+        }
+#endif
+        s ??= new AppSettings();
+        if (s.UpdateMode is not ("auto" or "ask" or "off")) s.UpdateMode = "off";
+        if (string.IsNullOrWhiteSpace(s.WikiSourceUrl) || s.WikiSourceUrl.Contains("heyue-org.github.io", StringComparison.OrdinalIgnoreCase))
+            s.WikiSourceUrl = AppSettings.DefaultRepoRaw + "data/wiki-data.json";
+        if (string.IsNullOrWhiteSpace(s.NavSourceUrl)) s.NavSourceUrl = AppSettings.DefaultRepoRaw + "data/nav-data.json";
+        if (string.IsNullOrWhiteSpace(s.DataManifestUrl)) s.DataManifestUrl = AppSettings.DefaultRepoRaw + "data/manifest.json";
+        return s;
     }
 
     public static void Save(AppSettings s)
     {
+        var path = AppPaths.SettingsFile;
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        using var gate = File.Open(path + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        bool pending = false;
         try
         {
-            File.WriteAllText(AppPaths.SettingsFile, JsonSerializer.Serialize(s, Opt));
+            using (var output = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                pending = true;
+                JsonSerializer.Serialize(output, s, Opt);
+                output.Flush(true);
+            }
+            if (!File.Exists(path)) File.Move(temp, path);
+            else if (Read(path) != null) File.Replace(temp, path, path + ".bak");
+            else if (Read(path + ".bak") != null) File.Replace(temp, path, null);
+            else throw new InvalidDataException("设置文件无法读取，已保留原文件。");
+            pending = false;
         }
-        catch
-        {
-        }
+        finally { if (pending) { try { File.Delete(temp); } catch (IOException) { } } }
     }
 }

@@ -1,0 +1,6 @@
+{
+  "id": "translation", "name": "汉化工具", "version": "0.1.0", "apiVersion": 1,
+  "minHostVersion": "1.1.0", "publisher": "official", "runtime": "process",
+  "entry": "translation.exe", "webEntry": "web/index.html", "icon": "translate",
+  "permissions": ["text.extract", "text.page", "text.edit", "text.terms", "text.lookup", "text.review", "text.export"]
+}

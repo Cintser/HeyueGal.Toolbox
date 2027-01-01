@@ -13,7 +13,28 @@ public static class ModuleSignature
 
     public const string TestKeyId = "hy-test-1";
 
-    private static readonly Dictionary<string, string> TrustedKeys = new(StringComparer.Ordinal);
+    internal const string ReleaseKeyId = "hy-modules-2026-01";
+
+    private static readonly Dictionary<string, string> TrustedKeys = new(StringComparer.Ordinal)
+    {
+#if HY_PORTABLE
+        ["hy-offline-1"] = ReadOfflineKey(),
+#endif
+        [ReleaseKeyId] =
+            "-----BEGIN PUBLIC KEY-----\n" +
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElvSk/3BgSuIeS5n4YiboDiVGi79G\n" +
+            "U7MSY+rLTjXOyMeeS1ytsfcrVPVeVmO7wqTp54y2RNx3CTycDXvYU96OEg==\n" +
+            "-----END PUBLIC KEY-----"
+    };
+
+#if HY_PORTABLE
+    private static string ReadOfflineKey()
+    {
+        using var stream = typeof(ModuleSignature).Assembly.GetManifestResourceStream("Offline.PublicKey");
+        using var reader = new System.IO.StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+#endif
 
     private static readonly Dictionary<string, string> TestKeys = new(StringComparer.Ordinal)
     {
@@ -26,6 +47,8 @@ public static class ModuleSignature
 
     /// <summary>是否接受测试密钥（hy-test-*）。默认 false，仅测试/开发构建显式开启。</summary>
     public static bool AllowTestKeys { get; set; } = false;
+
+    internal static bool HasVerificationKey => TrustedKeys.Count != 0 || (AllowTestKeys && TestKeys.Count != 0);
 
     public static string Sign(string payload, string privateKeyPem, string keyId)
     {
@@ -73,11 +96,6 @@ public static class ModuleSignature
             errorCode = "signature_invalid";
             return null;
         }
-    }
-
-    public static void RegisterTrustedKey(string keyId, string publicKeyPem)
-    {
-        if (!string.IsNullOrEmpty(keyId) && !string.IsNullOrEmpty(publicKeyPem)) TrustedKeys[keyId] = publicKeyPem;
     }
 
     public static void RegisterTestKey(string keyId, string publicKeyPem)
